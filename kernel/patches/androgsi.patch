@@ -1,17 +1,34 @@
 diff --git a/arch/arm64/um/Kconfig b/arch/arm64/um/Kconfig
-index b9efdab28..9ffbb9798 100644
+index b9efdab28..9ae972bf9 100644
 --- a/arch/arm64/um/Kconfig
 +++ b/arch/arm64/um/Kconfig
-@@ -18,6 +18,9 @@ config UML_ARM64
+@@ -18,6 +18,11 @@ config UML_ARM64
  	# host, and a host that cannot do SMP at all (ptrace userspace) boots
  	# on one CPU rather than refusing to boot.
  	select UML_SUBARCH_SUPPORTS_SMP
 +	# There is no compiler for BPF here, and the interpreter runs every program.
 +	# Android's loader stops when it finds no switch for the compiler, though.
 +	select HAVE_EBPF_JIT
++	# Android's init looks for these switches and asks for 24 bits or more.
++	select HAVE_ARCH_MMAP_RND_BITS
  	select ARCH_USE_QUEUED_RWLOCKS
  	select ARCH_USE_QUEUED_SPINLOCKS
  	select HAVE_EFFICIENT_UNALIGNED_ACCESS
+@@ -86,6 +91,14 @@ config UML_ARM64
+ config 64BIT
+ 	def_bool y
+ 
++config ARCH_MMAP_RND_BITS_MIN
++	int
++	default 18
++
++config ARCH_MMAP_RND_BITS_MAX
++	int
++	default 33
++
+ # Defined, not selected: these are per-architecture symbols with no central
+ # definition, exactly as arch/x86/um/Kconfig defines GENERIC_HWEIGHT.
+ config GENERIC_HWEIGHT
 diff --git a/arch/um/drivers/stdio_console.c b/arch/um/drivers/stdio_console.c
 index 1c239737d..16f358916 100644
 --- a/arch/um/drivers/stdio_console.c
@@ -99,6 +116,38 @@ index 9f81af350..9ed39686b 100644
  	default DRM_FBDEV_EMULATION
  	select VT_HW_CONSOLE_BINDING
  	select CRC32
+diff --git a/init/version-timestamp.c b/init/version-timestamp.c
+index 375726e05..4a3f76561 100644
+--- a/init/version-timestamp.c
++++ b/init/version-timestamp.c
+@@ -12,7 +12,11 @@ struct uts_namespace init_uts_ns = {
+ 	.name = {
+ 		.sysname	= UTS_SYSNAME,
+ 		.nodename	= UTS_NODENAME,
+-		.release	= UTS_RELEASE,
++		/*
++		 * Android 17 starts only on a kernel of a long-term series, by
++		 * name. This one is newer; /proc/version tells which it is.
++		 */
++		.release	= "6.18.99-androgsi",
+ 		.version	= UTS_VERSION,
+ 		.machine	= UTS_MACHINE,
+ 		.domainname	= UTS_DOMAINNAME,
+diff --git a/kernel/bpf/syscall.c b/kernel/bpf/syscall.c
+index 96217b993..cc6ee3c70 100644
+--- a/kernel/bpf/syscall.c
++++ b/kernel/bpf/syscall.c
+@@ -5231,6 +5231,10 @@ static int bpf_prog_get_info_by_fd(struct file *file,
+ 		info.jited_prog_len = prog->jited_len;
+ 	}
+ 
++	/* No compiler: Android's loader takes a length of 0 for its failure. */
++	if (!info.jited_prog_len && !ulen)
++		info.jited_prog_len = info.xlated_prog_len;
++
+ 	if (info.jited_prog_len && ulen) {
+ 		if (bpf_dump_raw_ok(file->f_cred)) {
+ 			uinsns = u64_to_user_ptr(info.jited_prog_insns);
 diff --git a/security/selinux/include/security.h b/security/selinux/include/security.h
 index a74415e3a..b3b676def 100644
 --- a/security/selinux/include/security.h

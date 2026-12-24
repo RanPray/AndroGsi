@@ -19,5 +19,4 @@ EXTRA_CONFIG=$HERE/androgsi.config ART=$W/art O=$W/build bash "$W/linux/tools/um
 grep -E '^CONFIG_.*=(y|[0-9]+)$' "$HERE/androgsi.config" | while read -r l; do grep -qxF "$l" "$W/build/.config" || echo "::warning::not in the kernel: $l"; done
 cp "$W/art/linux-bionic" "$OUT/libkernel.so"
 cp "$W/art/stub_exe_bionic" "$OUT/libstub.so"
-"$HERE/modules.sh" "$W/build" "$OUT/libmodules.so"
 ls -la "$OUT"

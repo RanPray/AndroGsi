@@ -1,5 +1,9 @@
 # AndroGsi's part of the start-up, in place of Cuttlefish's init.cutf_cvm.rc and init_graphics.vendor.rc.
 on early-init
+    # What the kernel says after this must be worth a line on the console.
+    setprop sys.init_log_level 5
+    # This kernel has no ashmem.
+    setprop sys.use_memfd true
     # A phone's kernel stands between this one and the CPU: what waits for a reply here has to wait longer.
     setprop ro.hw_timeout_multiplier ${ro.boot.hw_timeout_multiplier:-4}
     setprop ro.sf.lcd_density ${ro.boot.lcd_density:-320}
