@@ -1,0 +1,3 @@
+# The GSI, the vendor side and /metadata are mounted by AndroGsi's first program (guest/src/init.rs).
+/dev/block/ubdc /metadata ext4 nodev,noatime,nosuid wait,check,formattable,first_stage_mount
+/dev/block/ubdd /data ext4 nodev,noatime,nosuid,errors=continue latemount,wait,check,formattable

@@ -1,0 +1,74 @@
+Lagi di-import. Ketuk untuk melihat.
+Sedang menyala. Ketuk untuk melihat layarnya.
+Nama file-nya memuat arm64 atau aarch64
+Untuk PC Intel dan AMD. Tidak bisa jalan di chip HP.
+Dikenali, belum bisa dinyalakan
+Bagikan log
+Import ISO
+Linux untuk ARM64: dibuat untuk jenis CPU yang ada di HP.
+Ukuran ISO
+File di dalamnya
+Menu boot
+Penyimpanan kosong
+Batal
+Import
+Sudah di-import.
+Import berhenti.
+Aplikasi boleh ditinggal: notifikasinya tetap ada sampai selesai.
+Menyalin
+Mencocokkan
+Selesai
+Berhenti
+Kembali
+Nyalakan
+Memeriksa HP, lalu menyalakan sistem pilihanmu.
+Android mematikan sistem yang menjalankan lebih dari 32 program. Ketuk di sini, nyalakan "Disable child process restrictions", lalu kembali.
+NYALAKAN DARI
+Pengaturan
+Berlaku saat sistem dinyalakan berikutnya.
+Otomatis
+Semua
+Lambat
+Cepat
+Normal
+Nyala
+Mati
+SISTEM
+RAM untuk sistem
+Core CPU
+KONTROL
+Kecepatan pointer
+Baris tombol
+Bahasa
+BANTUAN
+Log boot
+Lebih enak pakai keyboard dan mouse asli
+Ikut HP
+Hanya ini yang dikirim. File pribadimu tidak ikut.
+Yang ditulis kernel dan sistem saat terakhir dinyalakan.
+Belum ada
+Bagikan
+Keluar
+Sistemnya mati.
+Touchpad
+Ketuk untuk klik, dua jari untuk klik kanan dan scroll
+Sistemnya mati sendiri, seperti PC yang ditekan tombol power-nya.
+ISO di dalam aplikasi dihapus. File aslimu tetap ada.
+Matikan sistemnya?
+Hapus sistem ini?
+Matikan
+Hapus
+Meng-import ISO
+Ini Windows. AndroGsi belum bisa menyalakan Windows, baru Linux.
+ISO ini untuk PC Intel dan AMD (x86). Pilih yang ARM64: namanya memuat arm64 atau aarch64.
+ISO ini tidak berisi sistem yang dikenal AndroGsi
+ISO-nya tidak lengkap. Download ulang.
+Penyimpanan tidak cukup
+Salinannya berbeda dari ISO. Coba lagi.
+Batas proses Android
+Sudah ada sistem yang menyala
+File ini tidak bisa dibaca
+File ini bukan ISO
+Versi AndroGsi ini tidak punya kernel
+Grafis lewat GPU
+Android bisa menghentikan sementara sistemnya saat kamu buka aplikasi lain. Ketuk di sini supaya AndroGsi boleh jalan di latar belakang.

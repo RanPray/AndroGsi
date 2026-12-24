@@ -1,0 +1,74 @@
+Wird importiert. Zum Ansehen tippen.
+Läuft. Tippen, um den Bildschirm zu sehen.
+Der Dateiname enthält arm64 oder aarch64
+Für Intel- und AMD-PCs. Läuft nicht auf dem Chip eines Handys.
+Wird erkannt, startet noch nicht
+Protokoll teilen
+ISO importieren
+Linux für ARM64: gemacht für die Art CPU, die Handys haben.
+Größe der ISO
+Dateien darin
+Startet als
+Freier Speicher
+Abbrechen
+Importieren
+Importiert.
+Der Import wurde angehalten.
+Du kannst die App verlassen: Eine Benachrichtigung bleibt, bis alles fertig ist.
+Kopieren
+Vergleichen
+Fertig
+Angehalten
+Zurück
+Starten
+Prüft das Handy und startet dann das gewählte System.
+Android beendet ein System mit mehr als 32 Programmen. Tippe hier, schalte „Disable child process restrictions“ ein und komm zurück.
+STARTEN VON
+Einstellungen
+Gilt ab dem nächsten Start eines Systems.
+Automatisch
+Alle
+Langsam
+Schnell
+Normal
+Ein
+Aus
+SYSTEM
+RAM für das System
+CPU-Kerne
+STEUERUNG
+Zeigertempo
+Tastenreihe
+Sprache
+HILFE
+Startprotokoll
+Eine echte Tastatur und Maus sind bequemer
+Wie das Handy
+Nur das wird gesendet. Keine deiner Dateien ist dabei.
+Was Kernel und System beim letzten Start geschrieben haben.
+Noch nichts
+Teilen
+Beenden
+Das System ist aus.
+Touchpad
+Tippen zum Klicken, zwei Finger für Rechtsklick und Scrollen
+Das System fährt selbst herunter, wie ein PC nach dem Druck auf den Einschaltknopf.
+Die importierte ISO wird aus der App gelöscht. Deine eigene Datei bleibt.
+Herunterfahren?
+Dieses System löschen?
+Herunterfahren
+Löschen
+ISO wird importiert
+Das ist Windows. AndroGsi kann Windows noch nicht starten, nur Linux.
+Diese ISO ist für Intel- und AMD-PCs (x86). Nimm die für ARM64: Ihr Name enthält arm64 oder aarch64.
+Diese ISO enthält kein System, das AndroGsi kennt
+Die ISO ist unvollständig. Lade sie erneut herunter.
+Nicht genug freier Speicher
+Die Kopie weicht von der ISO ab. Versuche es erneut.
+Prozesslimit von Android
+Es läuft bereits ein System
+Diese Datei kann nicht gelesen werden
+Diese Datei ist keine ISO
+Diese Version von AndroGsi hat keinen Kernel
+Grafik über die GPU
+Android kann das System anhalten, während du eine andere App benutzt. Tippe hier, damit AndroGsi im Hintergrund laufen darf.

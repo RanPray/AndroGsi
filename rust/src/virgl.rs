@@ -1,0 +1,196 @@
+//! Acceleration for the system's graphics: its OpenGL calls, as Mesa's virgl driver writes them, are carried out by virglrenderer
+//! on the phone's own OpenGL ES. The library is looked for when a system starts; without it androgpu only shows pictures.
+//! It has one state for the whole process and keeps to one thread, so everything here is called from androgpu's.
+use std::cell::Cell;
+use std::ffi::{c_char, c_int, c_void, CString};
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Iov { pub base: *mut u8, pub len: usize }
+#[repr(C)]
+struct Wanted { version: c_int, shared: bool, major: c_int, minor: c_int, compat: c_int }
+#[repr(C)]
+struct Callbacks {
+    version: c_int,
+    write_fence: unsafe extern "C" fn(*mut c_void, u32),
+    create: unsafe extern "C" fn(*mut c_void, c_int, *const Wanted) -> *mut c_void,
+    destroy: unsafe extern "C" fn(*mut c_void, *mut c_void),
+    current: unsafe extern "C" fn(*mut c_void, c_int, *mut c_void) -> c_int,
+    rest: [*mut c_void; 4],
+}
+
+unsafe extern "C" fn fence(_: *mut c_void, _: u32) {}
+unsafe extern "C" fn create(_: *mut c_void, _: c_int, w: *const Wanted) -> *mut c_void { EGL.get().map_or(std::ptr::null_mut(), |e| unsafe { e.context(&*w) }) }
+unsafe extern "C" fn destroy(_: *mut c_void, c: *mut c_void) { if let Some(e) = EGL.get() { unsafe { (e.api.eglDestroyContext)(e.display, c); } } }
+unsafe extern "C" fn current(_: *mut c_void, _: c_int, c: *mut c_void) -> c_int {
+    let none = std::ptr::null_mut();
+    EGL.get().map_or(-1, |e| unsafe { (e.api.eglMakeCurrent)(e.display, none, none, c) as c_int - 1 })
+}
+unsafe extern "C" fn say(level: c_int, text: *const c_char, _: *mut c_void) {
+    // Errors and warnings; the rest is a line for each step.
+    if level <= 2 { return; }
+    log::info!("virgl: {}", unsafe { std::ffi::CStr::from_ptr(text) }.to_string_lossy().trim_end());
+}
+
+macro_rules! api { ($api:ident, $before:literal: $($name:ident($($a:ty),*) $(-> $r:ty)?;)*) => {
+    #[allow(non_snake_case)]
+    struct $api { $($name: unsafe extern "C" fn($($a),*) $(-> $r)?,)* }
+    impl $api {
+        /// Safety: the types here are those of the library's header.
+        unsafe fn load(lib: *mut c_void) -> Option<$api> { unsafe { Some($api { $($name: {
+            let f = libc::dlsym(lib, concat!($before, stringify!($name), "\0").as_ptr().cast());
+            if f.is_null() { log::error!("virgl: no {}", stringify!($name)); return None; }
+            std::mem::transmute::<*mut c_void, unsafe extern "C" fn($($a),*) $(-> $r)?>(f)
+        },)* }) } }
+    }
+} }
+api! { EglApi, "":
+    eglGetDisplay(*mut c_void) -> *mut c_void;
+    eglInitialize(*mut c_void, *mut i32, *mut i32) -> u32;
+    eglBindAPI(u32) -> u32;
+    eglChooseConfig(*mut c_void, *const i32, *mut *mut c_void, i32, *mut i32) -> u32;
+    eglCreateContext(*mut c_void, *mut c_void, *mut c_void, *const i32) -> *mut c_void;
+    eglDestroyContext(*mut c_void, *mut c_void) -> u32;
+    eglGetCurrentContext() -> *mut c_void;
+    eglMakeCurrent(*mut c_void, *mut c_void, *mut c_void, *mut c_void) -> u32;
+}
+
+/// OpenGL ES without a window. The phone's own; a library with Android's names can take its place.
+struct Egl { api: EglApi, display: *mut c_void, config: *mut c_void }
+// Safety: EGL's display and configurations may be used on any thread.
+unsafe impl Send for Egl {}
+unsafe impl Sync for Egl {}
+static EGL: std::sync::OnceLock<Egl> = std::sync::OnceLock::new();
+
+impl Egl {
+    fn open() -> Option<Egl> {
+        let none = std::ptr::null_mut();
+        unsafe {
+            let lib = libc::dlopen(if cfg!(target_os = "android") { c"libEGL.so" } else { c"libEGL.so.1" }.as_ptr(), libc::RTLD_NOW);
+            if lib.is_null() { return None; }
+            let api = EglApi::load(lib)?;
+            let display = (api.eglGetDisplay)(none);
+            let (mut config, mut n) = (none, 0);
+            // A surface of its own kind (pixel buffer), OpenGL ES 3, 8 bits for each colour.
+            let want = [0x3033, 1, 0x3040, 0x40, 0x3024, 8, 0x3023, 8, 0x3022, 8, 0x3038];
+            let ok = (api.eglInitialize)(display, none.cast(), none.cast()) != 0 && (api.eglBindAPI)(0x30A0) != 0
+                && (api.eglChooseConfig)(display, want.as_ptr(), &mut config, 1, &mut n) != 0 && n == 1;
+            ok.then_some(Egl { api, display, config })
+        }
+    }
+    unsafe fn context(&self, w: &Wanted) -> *mut c_void {
+        let a = [0x3098, w.major, 0x30FB, w.minor, 0x3038];
+        unsafe {
+            // What it asks for is per thread.
+            (self.api.eglBindAPI)(0x30A0);
+            let with = if w.shared { (self.api.eglGetCurrentContext)() } else { std::ptr::null_mut() };
+            (self.api.eglCreateContext)(self.display, self.config, with, a.as_ptr())
+        }
+    }
+}
+
+api! { Api, "virgl_renderer_":
+    init(*mut c_void, c_int, *mut Callbacks) -> c_int;
+    get_cap_set(u32, *mut u32, *mut u32);
+    fill_caps(u32, u32, *mut c_void);
+    context_create(u32, u32, *const c_char) -> c_int;
+    context_destroy(u32);
+    ctx_attach_resource(c_int, c_int);
+    ctx_detach_resource(c_int, c_int);
+    resource_create(*mut [u32; 11], *mut Iov, u32) -> c_int;
+    resource_unref(u32);
+    resource_attach_iov(c_int, *mut Iov, c_int) -> c_int;
+    resource_detach_iov(c_int, *mut *mut Iov, *mut c_int);
+    transfer_write_iov(u32, u32, c_int, u32, u32, *mut [u32; 6], u64, *mut Iov, u32) -> c_int;
+    transfer_read_iov(u32, u32, u32, u32, u32, *mut [u32; 6], u64, *mut Iov, c_int) -> c_int;
+    submit_cmd(*mut c_void, c_int, c_int) -> c_int;
+    force_ctx_0();
+    reset();
+}
+
+/// `drawn`: 0 before the system's first commands, then one more for each picture shown.
+pub struct Virgl { api: Api, calls: Box<Callbacks>, drawn: Cell<u32> }
+
+fn library() -> String {
+    #[cfg(target_os = "android")]
+    return format!("{}/libvirglrenderer.so", crate::android::native_dir());
+    #[cfg(not(target_os = "android"))]
+    "libvirglrenderer.so.1".into()
+}
+/// Whether this APK was built with it.
+pub fn offered() -> bool { cfg!(not(target_os = "android")) || std::path::Path::new(&library()).exists() }
+/// There from the system's first commands until pictures were shown: a fault in the GPU's driver ends the whole app.
+fn trying() -> std::path::PathBuf { crate::data_dir().join("gpu-trying") }
+
+impl Virgl {
+    /// On the thread that will make every other call.
+    pub fn start() -> Option<Virgl> {
+        if trying().exists() {
+            log::error!("virgl: the app ended while it drew its first pictures the last time, so the CPU draws now. Settings can turn it on again");
+            crate::settings::set("gpu", "off");
+            let _ = std::fs::remove_file(trying());
+            return None;
+        }
+        let name = CString::new(library()).unwrap();
+        unsafe {
+            let lib = libc::dlopen(name.as_ptr(), libc::RTLD_NOW);
+            if lib.is_null() { log::info!("virgl: not there, the system draws with the CPU"); return None; }
+            let api = Api::load(lib)?;
+            if EGL.get().is_none() { let _ = EGL.set(Egl::open().or_else(|| { log::error!("virgl: no OpenGL ES 3"); None })?); }
+            type Log = unsafe extern "C" fn(unsafe extern "C" fn(c_int, *const c_char, *mut c_void), *mut c_void, *mut c_void);
+            let log = libc::dlsym(lib, c"virgl_set_log_callback".as_ptr());
+            if !log.is_null() { std::mem::transmute::<*mut c_void, Log>(log)(say, std::ptr::null_mut(), std::ptr::null_mut()); }
+            let mut v = Virgl { api, calls: Box::new(Callbacks { version: 1, write_fence: fence, create, destroy, current, rest: [std::ptr::null_mut(); 4] }), drawn: Cell::new(0) };
+            let r = (v.api.init)((&raw mut *v.calls).cast(), 0, &mut *v.calls);
+            if r != 0 { log::error!("virgl: cannot start: {r}"); return None; }
+            // A system that ran before in this process may have left things.
+            (v.api.reset)();
+            log::info!("virgl: the system's OpenGL runs on the phone's GPU");
+            Some(v)
+        }
+    }
+
+    /// The highest version of a set of abilities, and its size. Sets 1 and 2 are OpenGL's.
+    pub fn abilities(&self, set: u32) -> (u32, u32) { let (mut v, mut n) = (0, 0); unsafe { (self.api.get_cap_set)(set, &mut v, &mut n) }; (v, n) }
+    pub fn fill(&self, set: u32, version: u32) -> Vec<u8> {
+        let mut b = vec![0u8; self.abilities(set).1 as usize];
+        if !b.is_empty() { unsafe { (self.api.fill_caps)(set, version, b.as_mut_ptr().cast()) } }
+        b
+    }
+    pub fn context(&self, id: u32, on: bool) -> bool {
+        unsafe { if on { return (self.api.context_create)(id, 7, c"AndroGsi".as_ptr()) == 0; } (self.api.context_destroy)(id); }
+        true
+    }
+    pub fn link(&self, context: u32, resource: u32, on: bool) { unsafe { (if on { self.api.ctx_attach_resource } else { self.api.ctx_detach_resource })(context as _, resource as _) } }
+    /// `a`: number, target, format, bind, width, height, depth, layers, last level, samples, flags.
+    pub fn create(&self, mut a: [u32; 11]) -> bool { unsafe { (self.api.resource_create)(&mut a, std::ptr::null_mut(), 0) == 0 } }
+    pub fn free(&self, resource: u32) { unsafe { self.detach(resource); (self.api.resource_unref)(resource) } }
+    /// Safety: `iov` stays where it is, and so does what it points at, until `detach` or `free`.
+    pub unsafe fn attach(&self, resource: u32, iov: &mut [Iov]) -> bool { unsafe { (self.api.resource_attach_iov)(resource as _, iov.as_mut_ptr(), iov.len() as _) == 0 } }
+    pub fn detach(&self, resource: u32) { let (mut p, mut n) = (std::ptr::null_mut(), 0); unsafe { (self.api.resource_detach_iov)(resource as _, &mut p, &mut n) } }
+    /// Between the system's memory (what is attached) and the GPU. `part`: x, y, z, width, height, depth.
+    pub fn transfer(&self, up: bool, resource: u32, context: u32, level: u32, stride: (u32, u32), mut part: [u32; 6], offset: u64) -> bool {
+        unsafe {
+            (if up { (self.api.transfer_write_iov)(resource, context, level as _, stride.0, stride.1, &mut part, offset, std::ptr::null_mut(), 0) }
+            else { (self.api.transfer_read_iov)(resource, context, level, stride.0, stride.1, &mut part, offset, std::ptr::null_mut(), 0) }) == 0
+        }
+    }
+    /// The pixels of a part of a picture, row after row.
+    pub fn read(&self, resource: u32, [x, y, w, h]: [u32; 4]) -> Option<Vec<u8>> {
+        let mut px = vec![0u8; (w * h * 4) as usize];
+        let mut iov = Iov { base: px.as_mut_ptr(), len: px.len() };
+        unsafe {
+            (self.api.force_ctx_0)();
+            ((self.api.transfer_read_iov)(resource, 0, 0, w * 4, 0, &mut [x, y, 0, w, h, 1], 0, &mut iov, 1) == 0).then_some(px)
+        }
+    }
+    pub fn submit(&self, context: u32, words: &mut [u32]) -> bool {
+        if self.drawn.get() == 0 { let _ = std::fs::write(trying(), ""); self.drawn.set(1); }
+        unsafe { (self.api.submit_cmd)(words.as_mut_ptr().cast(), context as _, words.len() as _) == 0 }
+    }
+    /// A picture was shown. 60 after the first commands: the GPU's driver works.
+    pub fn shown(&self) {
+        let n = self.drawn.get();
+        if (1..=60).contains(&n) { self.drawn.set(n + 1); if n == 60 { let _ = std::fs::remove_file(trying()); } }
+    }
+}

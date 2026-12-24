@@ -1,0 +1,4 @@
+# Static, with Rust's own linker: neither a C compiler for ARM nor the NDK is needed.
+[target.aarch64-unknown-linux-musl]
+linker = "rust-lld"
+rustflags = ["-C", "link-self-contained=yes"]

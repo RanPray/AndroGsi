@@ -1,0 +1,74 @@
+Wordt geïmporteerd. Tik om te bekijken.
+Is actief. Tik om het scherm te zien.
+De bestandsnaam bevat arm64 of aarch64
+Voor pc's met Intel en AMD. Werkt niet op de chip van een telefoon.
+Wordt herkend, start nog niet
+Logboek delen
+ISO importeren
+Linux voor ARM64: gemaakt voor het soort CPU dat telefoons hebben.
+Grootte van de ISO
+Bestanden erin
+Start als
+Vrije opslag
+Annuleren
+Importeren
+Geïmporteerd.
+Het importeren is gestopt.
+Je kunt de app verlaten: er blijft een melding staan tot het klaar is.
+Kopiëren
+Vergelijken
+Klaar
+Gestopt
+Terug
+Starten
+Controleert de telefoon en start dan het systeem dat je kiest.
+Android sluit een systeem dat meer dan 32 programma's draait. Tik hier, zet "Disable child process restrictions" aan en kom terug.
+STARTEN VANAF
+Instellingen
+Voor de volgende start van een systeem.
+Automatisch
+Alle
+Langzaam
+Snel
+Normaal
+Aan
+Uit
+SYSTEEM
+RAM voor het systeem
+CPU-kernen
+BEDIENING
+Snelheid van de aanwijzer
+Toetsenrij
+Taal
+HULP
+Opstartlogboek
+Een echt toetsenbord en een echte muis werken prettiger
+Zoals de telefoon
+Dit is alles wat wordt verzonden. Geen van je bestanden zit erin.
+Wat de kernel en het systeem bij de laatste start schreven.
+Nog niets
+Delen
+Sluiten
+Het systeem is uit.
+Touchpad
+Tik om te klikken, twee vingers voor rechtsklikken en scrollen
+Het systeem sluit zichzelf af, zoals een pc na een druk op de aan-uitknop.
+De geïmporteerde ISO wordt uit de app verwijderd. Je eigen bestand blijft.
+Afsluiten?
+Dit systeem verwijderen?
+Afsluiten
+Verwijderen
+ISO importeren
+Dit is Windows. AndroGsi kan Windows nog niet starten, alleen Linux.
+Deze ISO is voor pc's met Intel en AMD (x86). Kies die voor ARM64: de naam bevat arm64 of aarch64.
+Deze ISO bevat geen systeem dat AndroGsi kent
+De ISO is onvolledig. Download hem opnieuw.
+Niet genoeg vrije opslag
+De kopie wijkt af van de ISO. Probeer het opnieuw.
+Proceslimiet van Android
+Er draait al een systeem
+Dit bestand kan niet worden gelezen
+Dit bestand is geen ISO
+Deze versie van AndroGsi heeft geen kernel
+Beeld via de GPU
+Android kan het systeem pauzeren terwijl je een andere app gebruikt. Tik hier om AndroGsi op de achtergrond te laten werken.

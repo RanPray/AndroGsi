@@ -1,0 +1,74 @@
+Being imported. Tap to see it.
+Is running. Tap to see its screen.
+The file name says arm64 or aarch64
+For Intel and AMD PCs. Cannot run on a phone's chip.
+Recognised, does not start yet
+Share the log
+Import ISO
+Linux for ARM64: made for the kind of CPU that phones have.
+Size of the ISO
+Files in it
+Starts as
+Free storage
+Cancel
+Import
+Imported.
+The import stopped.
+You can leave the app: a notification stays until it is done.
+Copying
+Comparing
+Done
+Stopped
+Back
+Start
+Checks the phone, then starts the system you pick.
+Android ends a system that runs more than 32 programs. Tap here, turn on "Disable child process restrictions" and come back.
+BOOT FROM
+Settings
+For the next start of a system.
+Auto
+All
+Slow
+Fast
+Normal
+On
+Off
+SYSTEM
+RAM for the system
+CPU cores
+CONTROLS
+Pointer speed
+Key row
+Language
+HELP
+Boot log
+A real keyboard and mouse are more comfortable
+As the phone
+This is all that is sent. None of your files are in it.
+What the kernel and the system wrote at the last start.
+Nothing yet
+Share
+Exit
+The system is off.
+Touchpad
+Tap to click, two fingers to right-click and scroll
+The system shuts down by itself, like a PC when its power button is pressed.
+The imported ISO is deleted from the app. Your own file stays.
+Shut down?
+Delete this system?
+Shut down
+Delete
+Importing the ISO
+This is Windows. AndroGsi cannot start Windows yet, only Linux.
+This ISO is for Intel and AMD PCs (x86). Pick the ARM64 one: its name says arm64 or aarch64.
+This ISO holds no system that AndroGsi knows
+The ISO is incomplete. Download it again.
+Not enough free storage
+The copy differs from the ISO. Try again.
+Android's process limit
+A system is running already
+This file cannot be read
+This file is not an ISO
+This version of AndroGsi has no kernel
+Graphics on the GPU
+Android can pause the system while you use another app. Tap here to let AndroGsi run in the background.

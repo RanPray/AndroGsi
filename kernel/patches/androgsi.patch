@@ -1,0 +1,120 @@
+diff --git a/arch/arm64/um/Kconfig b/arch/arm64/um/Kconfig
+index b9efdab28..9ffbb9798 100644
+--- a/arch/arm64/um/Kconfig
++++ b/arch/arm64/um/Kconfig
+@@ -18,6 +18,9 @@ config UML_ARM64
+ 	# host, and a host that cannot do SMP at all (ptrace userspace) boots
+ 	# on one CPU rather than refusing to boot.
+ 	select UML_SUBARCH_SUPPORTS_SMP
++	# There is no compiler for BPF here, and the interpreter runs every program.
++	# Android's loader stops when it finds no switch for the compiler, though.
++	select HAVE_EBPF_JIT
+ 	select ARCH_USE_QUEUED_RWLOCKS
+ 	select ARCH_USE_QUEUED_SPINLOCKS
+ 	select HAVE_EFFICIENT_UNALIGNED_ACCESS
+diff --git a/arch/um/drivers/stdio_console.c b/arch/um/drivers/stdio_console.c
+index 1c239737d..16f358916 100644
+--- a/arch/um/drivers/stdio_console.c
++++ b/arch/um/drivers/stdio_console.c
+@@ -149,6 +149,10 @@ static int stdio_init(void)
+ 	int err;
+ 	int i;
+ 
++	/* The screen's virtual terminals own the name and the numbers of tty0 to tty63. */
++	if (IS_ENABLED(CONFIG_VT))
++		return 0;
++
+ 	err = register_lines(&driver, &console_ops, vts,
+ 					ARRAY_SIZE(vts));
+ 	if (err)
+diff --git a/arch/um/include/shared/as-layout.h b/arch/um/include/shared/as-layout.h
+index fcc3c3391..ec5c46d91 100644
+--- a/arch/um/include/shared/as-layout.h
++++ b/arch/um/include/shared/as-layout.h
+@@ -48,7 +48,8 @@
+  * papered over: check_stub_sigstack() compares the two at boot and refuses
+  * SECCOMP mode with a message naming both numbers.
+  */
+-#if defined(__aarch64__) && UM_KERN_PAGE_SIZE < 16384
++/* x86: 4 KiB does not hold the frame of a CPU with AVX-512 and AMX. */
++#if UM_KERN_PAGE_SIZE < 16384
+ #define STUB_DATA_PAGES 4
+ #else
+ #define STUB_DATA_PAGES 2
+diff --git a/arch/um/kernel/skas/Makefile b/arch/um/kernel/skas/Makefile
+index df602bfee..a7b14acd3 100644
+--- a/arch/um/kernel/skas/Makefile
++++ b/arch/um/kernel/skas/Makefile
+@@ -39,7 +39,7 @@ quiet_cmd_stub_exe = STUB_EXE $@
+ # which surfaces as the *guest* failing to start with -ENOMEM, because
+ # start_userspace() cannot exec the stub. Merging rodata into the text segment
+ # leaves one loadable segment, which is what -n was written for.
+-STUB_EXE_LDFLAGS = -Wl,-n -Wl,--no-rosegment -static
++STUB_EXE_LDFLAGS = -fuse-ld=lld -Wl,-n -Wl,--no-rosegment -static
+ 
+ targets += stub_exe.dbg stub_exe $(stub_exe_objs-y)
+ 
+diff --git a/arch/um/os-Linux/mem.c b/arch/um/os-Linux/mem.c
+index 72f302f4d..53299fc34 100644
+--- a/arch/um/os-Linux/mem.c
++++ b/arch/um/os-Linux/mem.c
+@@ -8,6 +8,7 @@
+ #include <stdlib.h>
+ #include <unistd.h>
+ #include <errno.h>
++#include <sys/syscall.h>
+ #include <fcntl.h>
+ #include <string.h>
+ #include <sys/stat.h>
+@@ -133,6 +134,19 @@ static int __init make_tempfile(const char *template)
+ 	char *tempname;
+ 	int fd;
+ 
++	/*
++	 * Memory without a name comes first: Android gives an app no tmpfs, and
++	 * a file on its storage would wear out the flash. MFD_EXEC is unknown
++	 * before Linux 6.3, where every memfd may be executed anyway.
++	 */
++	fd = syscall(__NR_memfd_create, template + 1, MFD_CLOEXEC | 0x0010U);
++	if (fd < 0)
++		fd = syscall(__NR_memfd_create, template + 1, MFD_CLOEXEC);
++	if (fd >= 0) {
++		tempdir = "memfd";
++		return fd;
++	}
++
+ 	if (tempdir == NULL) {
+ 		tempdir = choose_tempdir();
+ 		if (tempdir == NULL) {
+diff --git a/drivers/video/console/Kconfig b/drivers/video/console/Kconfig
+index 9f81af350..9ed39686b 100644
+--- a/drivers/video/console/Kconfig
++++ b/drivers/video/console/Kconfig
+@@ -57,7 +57,7 @@ config DUMMY_CONSOLE_ROWS
+ 
+ config FRAMEBUFFER_CONSOLE
+ 	bool "Framebuffer Console support"
+-	depends on FB_CORE && !UML
++	depends on FB_CORE
+ 	default DRM_FBDEV_EMULATION
+ 	select VT_HW_CONSOLE_BINDING
+ 	select CRC32
+diff --git a/security/selinux/include/security.h b/security/selinux/include/security.h
+index a74415e3a..b3b676def 100644
+--- a/security/selinux/include/security.h
++++ b/security/selinux/include/security.h
+@@ -127,9 +127,13 @@ static inline bool enforcing_enabled(void)
+ 	return READ_ONCE(selinux_state.enforcing);
+ }
+ 
++/*
++ * The system's policy is loaded, but what it forbids is only logged: it was
++ * written for the maker's vendor side, and this machine has another one. init
++ * of a `user` build insists on switching it on, so the switch does nothing.
++ */
+ static inline void enforcing_set(bool value)
+ {
+-	WRITE_ONCE(selinux_state.enforcing, value);
+ }
+ #else
+ static inline bool enforcing_enabled(void)

@@ -1,0 +1,74 @@
+Importando. Toque para ver.
+Em execução. Toque para ver a tela.
+O nome do arquivo contém arm64 ou aarch64
+Para PCs Intel e AMD. Não funciona no chip de um celular.
+Reconhecido, ainda não inicia
+Compartilhar o log
+Importar ISO
+Linux para ARM64: feito para o tipo de CPU que os celulares têm.
+Tamanho da ISO
+Arquivos nela
+Inicia como
+Espaço livre
+Cancelar
+Importar
+Importada.
+A importação parou.
+Você pode sair do app: uma notificação fica até terminar.
+Copiando
+Comparando
+Pronto
+Parado
+Voltar
+Iniciar
+Verifica o celular e inicia o sistema que você escolher.
+O Android encerra um sistema que executa mais de 32 programas. Toque aqui, ative "Disable child process restrictions" e volte.
+INICIAR DE
+Configurações
+Para a próxima vez que um sistema iniciar.
+Automático
+Todos
+Lenta
+Rápida
+Normal
+Ligado
+Desligado
+SISTEMA
+RAM para o sistema
+Núcleos da CPU
+CONTROLES
+Velocidade do ponteiro
+Fileira de teclas
+Idioma
+AJUDA
+Log de inicialização
+Um teclado e um mouse de verdade são mais confortáveis
+Igual ao celular
+Isto é tudo o que será enviado. Nenhum arquivo seu está incluído.
+O que o kernel e o sistema escreveram na última inicialização.
+Nada ainda
+Compartilhar
+Sair
+O sistema está desligado.
+Touchpad
+Toque para clicar, dois dedos para o botão direito e para rolar
+O sistema se desliga sozinho, como um PC quando se aperta o botão de energia.
+A ISO importada é excluída do app. O seu arquivo continua.
+Desligar?
+Excluir este sistema?
+Desligar
+Excluir
+Importando a ISO
+Isto é o Windows. O AndroGsi ainda não inicia o Windows, só Linux.
+Esta ISO é para PCs Intel e AMD (x86). Escolha a de ARM64: o nome contém arm64 ou aarch64.
+Esta ISO não contém um sistema que o AndroGsi conheça
+A ISO está incompleta. Baixe-a de novo.
+Espaço livre insuficiente
+A cópia é diferente da ISO. Tente de novo.
+Limite de processos do Android
+Já há um sistema em execução
+Não é possível ler este arquivo
+Este arquivo não é uma ISO
+Esta versão do AndroGsi não tem kernel
+Gráficos na GPU
+O Android pode pausar o sistema enquanto você usa outro app. Toque aqui para deixar o AndroGsi funcionar em segundo plano.

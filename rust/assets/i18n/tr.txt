@@ -1,0 +1,74 @@
+İçe aktarılıyor. Görmek için dokun.
+Çalışıyor. Ekranını görmek için dokun.
+Dosya adında arm64 veya aarch64 yazar
+Intel ve AMD bilgisayarlar için. Telefon çipinde çalışmaz.
+Tanınıyor, henüz başlamıyor
+Günlüğü paylaş
+ISO içe aktar
+ARM64 için Linux: telefonlardaki işlemci türü için yapıldı.
+ISO boyutu
+İçindeki dosyalar
+Başlangıç girdisi
+Boş alan
+İptal
+İçe aktar
+İçe aktarıldı.
+İçe aktarma durdu.
+Uygulamadan çıkabilirsin: bitene kadar bir bildirim kalır.
+Kopyalanıyor
+Karşılaştırılıyor
+Bitti
+Durdu
+Geri
+Başlat
+Telefonu denetler, sonra seçtiğin sistemi başlatır.
+Android, 32'den fazla program çalıştıran sistemi kapatır. Buraya dokun, "Disable child process restrictions" seçeneğini aç ve geri dön.
+ŞURADAN BAŞLAT
+Ayarlar
+Sistemin bir sonraki başlatılışı için.
+Otomatik
+Tümü
+Yavaş
+Hızlı
+Normal
+Açık
+Kapalı
+SİSTEM
+Sistem için RAM
+CPU çekirdekleri
+KONTROLLER
+İmleç hızı
+Tuş sırası
+Dil
+YARDIM
+Başlangıç günlüğü
+Gerçek klavye ve fare daha rahattır
+Telefonla aynı
+Gönderilenin tamamı bu. Dosyalarından hiçbiri yok.
+Çekirdeğin ve sistemin son başlatmada yazdıkları.
+Henüz bir şey yok
+Paylaş
+Çık
+Sistem kapalı.
+Dokunmatik yüzey
+Tıklamak için dokun, sağ tık ve kaydırma için iki parmak
+Sistem, güç düğmesine basılan bir bilgisayar gibi kendi kendine kapanır.
+İçe aktarılan ISO uygulamadan silinir. Kendi dosyan kalır.
+Kapatılsın mı?
+Bu sistem silinsin mi?
+Kapat
+Sil
+ISO içe aktarılıyor
+Bu Windows. AndroGsi henüz Windows'u başlatamaz, yalnızca Linux'u başlatır.
+Bu ISO, Intel ve AMD bilgisayarlar (x86) için. ARM64 olanı seç: adında arm64 veya aarch64 yazar.
+Bu ISO'da AndroGsi'nin tanıdığı bir sistem yok
+ISO eksik. Yeniden indir.
+Yeterli boş alan yok
+Kopya ISO'dan farklı. Yeniden dene.
+Android'in işlem sınırı
+Zaten çalışan bir sistem var
+Bu dosya okunamıyor
+Bu dosya bir ISO değil
+AndroGsi'nin bu sürümünde çekirdek yok
+Grafikler GPU'da
+Başka bir uygulama kullanırken Android sistemi duraklatabilir. AndroGsi'nin arka planda çalışması için buraya dokunun.

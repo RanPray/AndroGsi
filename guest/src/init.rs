@@ -1,0 +1,78 @@
+//! The first program of the system, in place of the first stage in a phone's boot.img: it mounts the GSI as the root, AndroGsi's
+//! vendor side beside it, and hands over to the GSI's own init, which goes on as on any phone.
+use std::ffi::CString;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+
+fn c(s: &str) -> CString { CString::new(s).unwrap() }
+
+/// The last words; the kernel then ends the machine because its first program ended.
+fn die(what: &str) -> ! {
+    say(&format!("cannot go on: {what}: {}", std::io::Error::last_os_error()));
+    std::process::exit(1)
+}
+fn say(m: &str) { let _ = fs::write("/dev/kmsg", format!("androgsi-init: {m}\n")); }
+
+fn mount(from: &str, to: &str, kind: &str, flags: u64, data: &str) -> bool {
+    unsafe { libc::mount(c(from).as_ptr(), c(to).as_ptr(), c(kind).as_ptr(), flags as _, c(data).as_ptr().cast()) == 0 }
+}
+fn must(from: &str, to: &str, kind: &str, flags: u64, data: &str) { if !mount(from, to, kind, flags, data) { die(&format!("mount {from} on {to}")) } }
+fn dir(path: &str, mode: u32) { let _ = fs::create_dir(path); let _ = fs::set_permissions(path, fs::Permissions::from_mode(mode)); }
+fn node(path: &str, mode: u32, major: u32, minor: u32) { unsafe { libc::mknod(c(path).as_ptr(), libc::S_IFCHR | mode, libc::makedev(major, minor)); } }
+
+/// The device file of a disk, which only init's own ueventd would make later.
+fn disk(name: &str) -> String {
+    let path = format!("/dev/{name}");
+    let Some((a, b)) = fs::read_to_string(format!("/sys/block/{name}/dev")).ok().and_then(|t| { let (a, b) = t.trim().split_once(':')?; Some((a.parse().ok()?, b.parse().ok()?)) }) else { die(&format!("no disk {name}")) };
+    unsafe { libc::mknod(c(&path).as_ptr(), libc::S_IFBLK | 0o600, libc::makedev(a, b)); }
+    path
+}
+
+/// An image is EROFS or ext4, whichever its maker chose.
+fn image(name: &str, to: &str) {
+    let from = disk(name);
+    if ["erofs", "ext4", "f2fs"].iter().any(|k| mount(&from, to, k, libc::MS_RDONLY, "")) { return; }
+    die(&format!("mount {from} on {to}"))
+}
+
+fn main() {
+    // What AOSP's first stage sets up (system/core/init/first_stage_init.cpp), in its order and with its permissions.
+    unsafe { libc::umask(0); }
+    let quiet = libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC;
+    for d in ["/dev", "/proc", "/sys", "/mnt", "/root", "/debug_ramdisk", "/second_stage_resources"] { dir(d, 0o755); }
+    must("tmpfs", "/dev", "tmpfs", libc::MS_NOSUID, "mode=0755");
+    node("/dev/kmsg", 0o600, 1, 11);
+    for d in ["/dev/pts", "/dev/socket", "/dev/dm-user"] { dir(d, 0o755); }
+    must("devpts", "/dev/pts", "devpts", 0, "");
+    must("proc", "/proc", "proc", 0, "hidepid=2,gid=3009");
+    let _ = fs::set_permissions("/proc/cmdline", fs::Permissions::from_mode(0o440));
+    must("sysfs", "/sys", "sysfs", 0, "");
+    if !mount("selinuxfs", "/sys/fs/selinux", "selinuxfs", 0, "") { say("no SELinux in this kernel"); }
+    node("/dev/random", 0o666, 1, 8);
+    node("/dev/urandom", 0o666, 1, 9);
+    node("/dev/ptmx", 0o666, 5, 2);
+    node("/dev/null", 0o666, 1, 3);
+    must("tmpfs", "/mnt", "tmpfs", quiet, "mode=0755,uid=0,gid=1000");
+    dir("/mnt/vendor", 0o755);
+    dir("/mnt/product", 0o755);
+    must("tmpfs", "/debug_ramdisk", "tmpfs", quiet, "mode=0755,uid=0,gid=0");
+    must("tmpfs", "/second_stage_resources", "tmpfs", quiet, "mode=0755,uid=0,gid=0");
+
+    image("ubda", "/root");
+    if !std::path::Path::new("/root/system/bin/init").exists() { die("the image has no /system/bin/init") }
+    image("ubdb", "/root/vendor");
+    must(&disk("ubdc"), "/root/metadata", "ext4", libc::MS_NOATIME | libc::MS_NODEV | libc::MS_NOSUID, "");
+    for d in ["/dev", "/proc", "/sys", "/mnt", "/debug_ramdisk", "/second_stage_resources"] { must(d, &format!("/root{d}"), "", libc::MS_MOVE, ""); }
+    unsafe {
+        if libc::chdir(c"/root".as_ptr()) != 0 { die("the root") }
+        must("/root", "/", "", libc::MS_MOVE, "");
+        if libc::chroot(c".".as_ptr()) != 0 || libc::chdir(c"/".as_ptr()) != 0 { die("the root") }
+        let mut t: libc::timespec = std::mem::zeroed();
+        libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut t);
+        let env = c(&format!("FIRST_STAGE_STARTED_AT={}", t.tv_sec as i64 * 1_000_000_000 + t.tv_nsec as i64));
+        say("the GSI's own init takes over");
+        let (args, envs) = ([c"/system/bin/init".as_ptr(), c"selinux_setup".as_ptr(), std::ptr::null()], [env.as_ptr(), std::ptr::null()]);
+        libc::execve(args[0], args.as_ptr(), envs.as_ptr());
+    }
+    die("/system/bin/init")
+}

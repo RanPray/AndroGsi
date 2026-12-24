@@ -1,0 +1,55 @@
+# AndroGsi's part of the start-up, in place of Cuttlefish's init.cutf_cvm.rc and init_graphics.vendor.rc.
+on early-init
+    # A phone's kernel stands between this one and the CPU: what waits for a reply here has to wait longer.
+    setprop ro.hw_timeout_multiplier ${ro.boot.hw_timeout_multiplier:-4}
+    setprop ro.sf.lcd_density ${ro.boot.lcd_density:-320}
+    setprop ro.hardware.egl ${ro.boot.hardware.egl:-angle}
+    setprop ro.hardware.vulkan ${ro.boot.hardware.vulkan:-pastel}
+    setprop ro.hardware.gralloc minigbm
+    setprop ro.hardware.hwcomposer drm
+    setprop ro.opengles.version ${ro.boot.opengles.version:-196608}
+    setprop ro.cpuvulkan.version ${ro.boot.cpuvulkan.version:-4206592}
+    setprop debug.sf.vsync_reactor_ignore_present_fences true
+    setprop debug.hwui.renderer skiagl
+    setprop debug.renderengine.backend skiaglthreaded
+    setprop ro.zygote.disable_gl_preload 1
+
+on init
+    mkdir /dev/cpuctl/foreground
+    mkdir /dev/cpuctl/background
+    mkdir /dev/cpuctl/top-app
+    mkdir /dev/cpuctl/rt
+    chown system system /dev/cpuctl
+    chown system system /dev/cpuctl/foreground
+    chown system system /dev/cpuctl/background
+    chown system system /dev/cpuctl/top-app
+    chown system system /dev/cpuctl/rt
+    chown system system /dev/cpuctl/tasks
+    chown system system /dev/cpuctl/foreground/tasks
+    chown system system /dev/cpuctl/background/tasks
+    chown system system /dev/cpuctl/top-app/tasks
+    chown system system /dev/cpuctl/rt/tasks
+
+on fs
+    mount_all /vendor/etc/fstab.androgsi --early
+    chmod 622 /dev/kmsg
+
+on late-fs
+    mount_all /vendor/etc/fstab.androgsi --late
+
+on post-fs-data
+    mkdir /data/vendor/radio 0777 system system
+
+# The system's own log goes to the app, which keeps it for `Share the log`.
+service androgsi-log /system/bin/logcat -b main,system,crash -v tag -f /dev/ttyS1 ${ro.boot.androgsi.log:-*:W}
+    class core
+    user root
+    group root logd
+    seclabel u:r:init:s0
+
+# Puts APKs from the app into the system.
+service androgsi-agent /vendor/bin/androgsi-agent
+    class late_start
+    user shell
+    group shell inet
+    seclabel u:r:init:s0
