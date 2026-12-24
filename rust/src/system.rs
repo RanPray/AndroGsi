@@ -129,6 +129,8 @@ fn copy(f: &File, r: &rom::Rom, file: &str, dir: &std::path::Path) -> io::Result
     say(format!("image: {size} bytes, {}", rom::kind(&head)?));
     for (k, v) in &props.all { say(format!("rom: {k}={v}")); }
     if props.get("ro.product.cpu.abi").is_some_and(|a| a != "arm64-v8a") { return Err(Error::other(msg!("This GSI is not for ARM64 phones. Pick the arm64 one."))); }
+    // The vendor side is Android 17's, and a system knows the vendor sides of its own time and before.
+    if props.get("ro.build.version.sdk").and_then(|v| v.parse::<u32>().ok()).is_some_and(|v| v < 37) { return Err(Error::other(msg!("This GSI is older than Android 17. AndroGsi starts Android 17 and newer for now."))); }
     out.sync_all()?;
     // Out of the memory cache, or the comparison would not see what the storage holds.
     #[cfg(any(target_os = "linux", target_os = "android"))]

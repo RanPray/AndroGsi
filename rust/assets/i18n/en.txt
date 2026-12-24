@@ -83,3 +83,4 @@ The zip is damaged. Download it again.
 A ROM is running already
 This version of AndroGsi has no kernel
 This phone uses memory pages of 16 KB. A GSI needs a phone with 4 KB pages.
+This GSI is older than Android 17. AndroGsi starts Android 17 and newer for now.
