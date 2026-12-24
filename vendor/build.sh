@@ -48,6 +48,7 @@ umount o
 label() { find "$1" -exec sh -c 'for f; do getfattr -h -n security.selinux "$f" > /dev/null 2>&1 || setfattr -h -n security.selinux -v "$0" "$f"; done' "$2" {} +; }
 label v/etc u:object_r:vendor_configs_file:s0; label v/lib64 u:object_r:same_process_hal_file:s0; label v u:object_r:vendor_file:s0
 chown -R 0:2000 v/bin/androgsi-agent; chown -R 0:0 v/etc/init v/etc/fstab.androgsi v/lib64/egl; chmod 644 v/etc/init/*.rc v/etc/fstab.androgsi v/lib64/*.so
+(cd v; ls apex bin bin/hw etc/init etc/vintf/manifest lib64/egl lib64/hw etc/permissions | tr '\n' ' '; echo)
 mkfs.erofs -zlz4hc,12 -C65536 -T0 "$OUT/libvendor.so" v | tail -3
 
 # /metadata as it is on a phone's first day: an empty ext4.
