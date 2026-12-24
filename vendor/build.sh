@@ -47,13 +47,12 @@ umount o
 # The labels of the policy: every new file gets that of its folder's kind.
 label() { find "$1" -exec sh -c 'for f; do getfattr -h -n security.selinux "$f" > /dev/null 2>&1 || setfattr -h -n security.selinux -v "$0" "$f"; done' "$2" {} +; }
 label v/etc u:object_r:vendor_configs_file:s0; label v/lib64 u:object_r:same_process_hal_file:s0; label v u:object_r:vendor_file:s0
-chown -R 0:2000 v/bin/androgsi-agent; chown -R 0:0 v/etc/init v/etc/fstab.androgsi v/lib64/egl; chmod 644 v/etc/init/*.rc v/etc/fstab.androgsi v/lib64/*.so v/lib64/egl/*
+chown -R 0:2000 v/bin/androgsi-agent; chown -R 0:0 v/etc/init v/etc/fstab.androgsi v/lib64/egl; chmod 644 v/etc/init/*.rc v/etc/fstab.androgsi v/lib64/*.so
 mkfs.erofs -zlz4hc,12 -C65536 -T0 "$OUT/libvendor.so" v | tail -3
 
 # /metadata as it is on a phone's first day: an empty ext4.
-truncate -s 32M metadata.img; mkfs.ext4 -q -F -O ^metadata_csum,^orphan_file metadata.img; gzip -9 -c metadata.img > "$OUT/metadata.img.gz"
+truncate -s 32M metadata.img; mkfs.ext4 -q -F -O ^metadata_csum,^orphan_file metadata.img; gzip -9 -c metadata.img > "$OUT/libmetadata.so"
 # The first program, as the initramfs of the kernel.
 mkdir i; cp "$HERE/../guest/target/aarch64-unknown-linux-musl/release/init" i/init; (cd i; find . | cpio -o -H newc -R 0:0 --quiet) > "$OUT/libinitrd.so"
-zcat "$OUT/metadata.img.gz" > /dev/null
 { echo "The vendor side is from the Android Open Source Project, device/google/cuttlefish, build $BUILD of aosp-android-latest-release."; zcat v/etc/NOTICE.xml.gz; } | gzip -9 > "$OUT/vendor-licenses.txt.gz"
 chmod a+r "$OUT"/*; ls -la "$OUT"; cd /; rm -rf "$W"

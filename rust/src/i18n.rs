@@ -5,24 +5,17 @@ use std::sync::OnceLock;
 
 pub struct Lang { pub tag: &'static str, pub name: &'static str, texts: &'static str }
 macro_rules! langs { ($($tag:literal $name:literal),* $(,)?) => { &[$(Lang { tag: $tag, name: $name, texts: include_str!(concat!("../assets/i18n/", $tag, ".txt")) }),*] }; }
-pub static LANGS: &[Lang] = langs!("en" "English", "id" "Bahasa Indonesia", "ms" "Bahasa Melayu", "de" "Deutsch", "es" "Español", "fr" "Français", "it" "Italiano",
-    "nl" "Nederlands", "pl" "Polski", "pt" "Português", "vi" "Tiếng Việt", "tr" "Türkçe", "ru" "Русский", "ja" "日本語", "ko" "한국어", "zh-Hans" "简体中文", "zh-Hant" "繁體中文");
+pub static LANGS: &[Lang] = langs!("en" "English", "id" "Bahasa Indonesia");
 
 /// The phone's language, and the one that is shown.
 static PHONE: AtomicUsize = AtomicUsize::new(0);
 static NOW: AtomicUsize = AtomicUsize::new(0);
 static LINES: OnceLock<Vec<Vec<&'static str>>> = OnceLock::new();
 
-/// Java's tags: "id-ID" ("in" in old versions), "zh-Hant-TW", "zh-TW".
+/// Java's tags: "id-ID", "in" in old versions.
 fn find(tag: &str) -> usize {
-    let t = tag.replace('_', "-");
-    let first = t.split('-').next().unwrap_or("");
-    let code = match first {
-        "in" => "id",
-        "zh" => if ["Hant", "TW", "HK", "MO"].iter().any(|p| t.split('-').any(|x| x == *p)) { "zh-Hant" } else { "zh-Hans" },
-        c => c,
-    };
-    LANGS.iter().position(|l| l.tag == code).unwrap_or(0)
+    let first = tag.split(['-', '_']).next().unwrap_or("");
+    LANGS.iter().position(|l| l.tag == if first == "in" { "id" } else { first }).unwrap_or(0)
 }
 
 /// `phone`: the phone's language.
@@ -60,7 +53,7 @@ mod tests {
     #[test]
     fn every_text_in_every_language() {
         let mut used = std::collections::BTreeSet::new();
-        for src in [include_str!("ui.rs"), include_str!("system.rs"), include_str!("androbios.rs"), include_str!("lib.rs"), include_str!("iso.rs"), include_str!("machine.rs")] {
+        for src in [include_str!("ui.rs"), include_str!("system.rs"), include_str!("androbios.rs"), include_str!("lib.rs"), include_str!("apk.rs"), include_str!("rom.rs"), include_str!("machine.rs")] {
             for m in ["tr!(\"", "msg!(\""] { for part in src.split(m).skip(1) { used.insert(part.split("\")").next().unwrap().replace("\\\"", "\"")); } }
         }
         let en: Vec<&str> = LANGS[0].texts.lines().collect();
@@ -74,6 +67,6 @@ mod tests {
     }
     #[test]
     fn tags() {
-        assert_eq!(["in-ID", "zh-Hant-HK", "zh-TW", "zh-CN", "pt-BR", "sw-KE"].map(|t| LANGS[find(t)].tag), ["id", "zh-Hant", "zh-Hant", "zh-Hans", "pt", "en"]);
+assert_eq!(["in-ID", "id_ID", "pt-BR"].map(|t| LANGS[find(t)].tag), ["id", "id", "en"]);
     }
 }

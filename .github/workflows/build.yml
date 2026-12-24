@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 # A newer push makes the run of the older one pointless.
-concurrency: {group: build, cancel-in-progress: true}
+concurrency: {group: build, cancel-in-progress: false}
 
 jobs:
   # Linux as a program for Android, cached by what goes into it.
@@ -69,3 +69,34 @@ jobs:
           sudo vendor/build.sh vendor/out
       - uses: actions/upload-artifact@v4
         with: {name: vendor, path: vendor/out}
+
+  # On an ARM64 computer: the app's own code imports a real GSI and starts it with the kernel and the vendor side of the APK. What
+  # Android itself forbids an app does not show here.
+  test:
+    needs: [kernel, vendor]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: kernel, path: programs}
+      - uses: actions/download-artifact@v4
+        with: {name: vendor, path: programs}
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with: {workspaces: rust}
+      - name: Build
+        run: (cd rust && cargo build --release); chmod +x programs/*
+      - name: Import
+        run: |
+          mkdir -p data out; echo gpu=off > data/settings; df -h . | tail -1; free -m | sed -n 2p; nproc
+          curl -sSfL --retry 3 -o rom.zip https://axisgsi.dolbaeb.me/storage/pixel/Pixel-17-lynx-17239458-17122026-AxisGSI.zip
+          ANDROGSI_DATA=$PWD/data rust/target/release/androgsi-cli import rom.zip 2> /dev/null | tail -n 12; rm rom.zip
+      - name: Boot
+        run: |
+          export ANDROGSI_DATA=$PWD/data ANDROGSI_KERNEL=$PWD/programs
+          { sleep 1200; } | timeout -s KILL 1260 rust/target/release/androgsi-cli boot ${SECONDS_TO_RUN:-600} out > out/run.txt 2>&1 || true
+          head -c 60000 out/run.txt; echo; echo ======; tail -n 150 out/run.txt; cp data/*.log out/
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: {name: test, path: out}

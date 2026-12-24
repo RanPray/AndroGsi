@@ -1,6 +1,5 @@
-//! androbios: what a PC's BIOS does, on a phone. It checks the hardware, finds the imported systems and starts the one that
-//! is picked, or says plainly why it cannot. It is a start-up stage of the app, not firmware: no code of a real BIOS runs.
-use crate::{msg, system, tr};
+//! androbios: whether this phone has what a ROM needs, before one starts. It is a stage of the app, not firmware.
+use crate::{system, tr};
 
 /// `id`: its name in a log, in English always.
 #[derive(Clone, PartialEq, Debug)]
@@ -49,18 +48,6 @@ pub fn checks(gpu: &str) -> Vec<Check> {
         c("Process limit", tr!("Android's process limit"), if process_limit() { tr!("On") } else { tr!("Off") }.into(), !process_limit()),
         c("Free storage", tr!("Free storage"), crate::ui::gb(free), free >= 2_000_000_000),
     ]
-}
-
-/// Starts the system: the entry of its boot menu that the ISO puts first. The error is for the screen.
-pub fn boot(os: &system::Os, size: (u32, u32)) -> Result<(), String> {
-    if crate::machine::state() == crate::machine::State::On { return Err(msg!("A system is running already").into()); }
-    system::STATE.lock().unwrap().1 = os.name.clone();
-    let image = crate::data_dir().join("os").join(&os.dir).join("system.iso");
-    let disc = std::fs::File::open(&image).and_then(|f| crate::iso::read(&f)).map_err(|e| e.to_string())?;
-    match &disc.kind {
-        crate::iso::Kind::Linux(s) => crate::machine::start(&image, &disc, &s[0], size, true),
-        _ => Err(msg!("This ISO holds no system that AndroGsi knows").into()),
-    }
 }
 
 #[cfg(test)]

@@ -1,20 +1,20 @@
-//! AndroGsi: a PC's operating system from its ISO, on the CPU of an Android phone. The app (wgpu and winit) is built on the
-//! same author's Androi; `system.rs` imports the ISO, `androbios.rs` checks the phone and starts the system.
+//! AndroGsi: a whole Android from a GSI's zip, inside an app, without root. The app (wgpu and winit) is built on the same
+//! author's Androi and AndroPC; `system.rs` imports the ROM, `machine.rs` starts it with AndroGsi's own kernel and vendor side.
 #[cfg(target_os = "android")]
 mod android;
 pub mod androbios;
 pub mod androgpu;
 pub mod andronet;
+pub mod apk;
 pub mod atlas;
 pub mod draw;
 pub mod gfx;
 pub mod i18n;
 pub mod input;
-pub mod iso;
 pub mod keys;
 pub mod logs;
 pub mod machine;
-pub mod pad;
+pub mod rom;
 pub mod settings;
 pub mod system;
 pub mod ui;
@@ -130,8 +130,6 @@ impl App {
                     None => { self.ui.key(keys::from_android(code), down); }
                 },
                 Key(_, scan, down) => { self.ui.key(scan as u16, down); }
-                Mouse(dx, dy, wheel) => self.ui.mouse(dx as i32, dy as i32, wheel as i32),
-                Button(code, down) => self.ui.mouse_button(code as u16, down),
             }
         }
     }

@@ -1,0 +1,74 @@
+//! Puts APKs into the running system: its helper (guest/src/agent.rs) connects over the virtual network, and takes one at a time.
+use crate::msg;
+use std::fs::File;
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::sync::Mutex;
+
+/// The port of the router that the helper calls.
+pub const PORT: u16 = 5037;
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum State { Idle, Sending { name: String, done: u64, total: u64 }, Installing(String), Done(String), Failed(String) }
+pub static STATE: Mutex<State> = Mutex::new(State::Idle);
+static HELPER: Mutex<Option<(BufReader<TcpStream>, TcpStream)>> = Mutex::new(None);
+
+pub fn state() -> State { STATE.lock().unwrap().clone() }
+pub fn set(s: State) { *STATE.lock().unwrap() = s; crate::wake(); }
+pub fn busy() -> bool { matches!(state(), State::Sending { .. } | State::Installing(_)) }
+/// The system has come far enough to take one.
+pub fn ready() -> bool { HELPER.lock().map(|h| h.is_some()).unwrap_or(false) }
+pub fn forget() { *HELPER.lock().unwrap() = None; if busy() { set(State::Failed(msg!("The system is off.").into())); } }
+
+/// The router's side of the helper's connection. Both ends are ours: no other app gets in between.
+pub fn answer() -> io::Result<TcpStream> {
+    let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    let near = TcpStream::connect(l.local_addr()?)?;
+    let far = loop { let (s, from) = l.accept()?; if from == near.local_addr()? { break s; } };
+    near.set_nonblocking(true)?;
+    near.set_nodelay(true)?;
+    std::thread::spawn(move || {
+        let Ok(copy) = far.try_clone() else { return };
+        let mut r = BufReader::new(far);
+        let mut l = String::new();
+        if r.read_line(&mut l).is_ok() && l.trim() == "ready" { log::info!("the system takes APKs now"); *HELPER.lock().unwrap() = Some((r, copy)); crate::wake(); }
+    });
+    Ok(near)
+}
+
+pub fn install(mut f: File, name: String) {
+    if busy() { return; }
+    let total = f.metadata().map_or(0, |m| m.len());
+    let mut head = [0; 4];
+    if f.read_exact(&mut head).is_err() || head != *b"PK\x03\x04" { return set(State::Failed(msg!("This file is not an APK").into())); }
+    set(State::Sending { name: name.clone(), done: 0, total });
+    std::thread::spawn(move || {
+        let r = send(f, &head, &name, total);
+        if let Err(e) = &r { log::error!("{name}: {e}"); }
+        set(match r {
+            Ok(a) if a.starts_with("done") => State::Done(name),
+            Ok(a) => State::Failed(a.trim_start_matches("failed ").to_string()),
+            Err(_) => { *HELPER.lock().unwrap() = None; State::Failed(msg!("The system did not take the APK. Try again in a moment.").into()) }
+        });
+    });
+}
+
+fn send(mut f: File, head: &[u8], name: &str, total: u64) -> io::Result<String> {
+    let mut h = HELPER.lock().unwrap();
+    let (r, w) = h.as_mut().ok_or(io::ErrorKind::NotConnected)?;
+    write!(w, "install {total}\n")?;
+    w.write_all(head)?;
+    let (mut b, mut done) = (vec![0; 256 << 10], head.len() as u64);
+    while done < total {
+        let n = f.read(&mut b)?;
+        if n == 0 { return Err(io::ErrorKind::UnexpectedEof.into()); }
+        w.write_all(&b[..n])?;
+        done += n as u64;
+        set(State::Sending { name: name.into(), done, total });
+    }
+    set(State::Installing(name.into()));
+    let mut l = String::new();
+    if r.read_line(&mut l)? == 0 { return Err(io::ErrorKind::UnexpectedEof.into()); }
+    log::info!("{name}: {}", l.trim());
+    Ok(l.trim().into())
+}

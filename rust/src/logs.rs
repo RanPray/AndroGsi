@@ -42,7 +42,7 @@ pub fn collect(gpu: &str) -> Vec<String> {
     out.push(crate::android::phone());
     out.extend(crate::androbios::checks(gpu).into_iter().map(|c| format!("{}: {}", c.id, c.value)));
     let file = |n: &str| std::fs::read(crate::data_dir().join(n)).map(|b| String::from_utf8_lossy(&b).lines().map(String::from).collect()).unwrap_or_default();
-    let parts: [(&str, Vec<String>); 4] = [("import", crate::system::LINES.lock().unwrap().clone()), ("console.log", file("console.log")), ("androgsi.log", file("androgsi.log")), ("androgsi.prev.log", file("androgsi.prev.log"))];
+    let parts: [(&str, Vec<String>); 5] = [("import", crate::system::LINES.lock().unwrap().clone()), ("console.log", file("console.log")), ("system.log", file("system.log")), ("androgsi.log", file("androgsi.log")), ("androgsi.prev.log", file("androgsi.prev.log"))];
     for (name, lines) in parts {
         if lines.is_empty() { continue; }
         out.push(String::new());

@@ -146,7 +146,7 @@ impl Router {
 
     fn open(&mut self, from: u16, to: SocketAddrV4) -> io::Result<()> {
         if self.flows.len() >= 512 { return Err(io::Error::other("too many connections")); }
-        let host = connect(outside(to))?;
+        let host = if *to.ip() == ROUTER && to.port() == crate::apk::PORT { crate::apk::answer()? } else { connect(outside(to))? };
         let buffer = || tcp::SocketBuffer::new(vec![0; 256 << 10]);
         let mut s = tcp::Socket::new(buffer(), buffer());
         s.set_nagle_enabled(false);
