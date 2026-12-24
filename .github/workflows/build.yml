@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 # A newer push makes the run of the older one pointless.
-concurrency: {group: build, cancel-in-progress: false}
+concurrency: {group: "build-${{ github.ref }}", cancel-in-progress: false}
 
 jobs:
   # Linux as a program for Android, cached by what goes into it.
@@ -54,14 +54,36 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: {name: gpu, path: gpu/out}
 
-  # What takes the place of a phone's vendor partition and boot image, cached by what goes into it.
-  vendor:
+  # The ROM's OpenGL ES driver, which goes into the vendor side.
+  mesa:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - id: cache
         uses: actions/cache@v4
-        with: {path: vendor/out, key: "vendor-${{ hashFiles('vendor/**', 'guest/**') }}"}
+        with: {path: mesa/out, key: "mesa-${{ hashFiles('mesa/*') }}"}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q > /dev/null; sudo apt-get install -y -q ninja-build pkg-config bison flex glslang-tools > /dev/null
+          python3 -m pip install -q --user --break-system-packages meson mako pyyaml packaging
+          NDK=$(ls -d "$ANDROID_HOME"/ndk/*/ | sort -V | tail -1); export NDK="${NDK%/}" PATH="$HOME/.local/bin:$PATH"
+          mesa/build.sh mesa/out
+      - uses: actions/upload-artifact@v4
+        with: {name: mesa, path: mesa/out}
+
+  # What takes the place of a phone's vendor partition and boot image, cached by what goes into it.
+  vendor:
+    needs: mesa
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with: {path: vendor/out, key: "vendor-${{ hashFiles('vendor/**', 'guest/**', 'mesa/*') }}-${{ needs.mesa.result }}"}
+      - uses: actions/download-artifact@v4
+        if: needs.mesa.result == 'success'
+        with: {name: mesa, path: mesa/out}
       - if: steps.cache.outputs.cache-hit != 'true'
         run: |
           rustup target add aarch64-unknown-linux-musl; (cd guest && cargo build --release --target aarch64-unknown-linux-musl)
@@ -135,6 +157,7 @@ jobs:
   # Android itself forbids an app does not show here.
   test:
     needs: [kernel, vendor]
+    if: ${{ !cancelled() && needs.kernel.result == 'success' && needs.vendor.result == 'success' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     steps:
