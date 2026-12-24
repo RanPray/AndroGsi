@@ -160,6 +160,10 @@ jobs:
     if: ${{ !cancelled() && needs.kernel.result == 'success' && needs.vendor.result == 'success' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      # What draws the ROM: the CPU inside it, or the computer's OpenGL ES outside it, as the phone's GPU would.
+      matrix: {graphics: [cpu, gpu]}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -169,13 +173,18 @@ jobs:
       - run: rustup toolchain install stable --profile minimal
       - uses: Swatinem/rust-cache@v2
         with: {workspaces: rust}
+      - uses: actions/cache@v4
+        id: rom
+        with: {path: rom.zip, key: rom-17239458}
       - name: Build
-        run: (cd rust && cargo build --release); chmod +x programs/*
+        run: |
+          (cd rust && cargo build --release); chmod +x programs/*
+          if [ ${{ matrix.graphics }} = gpu ]; then sudo apt-get update -q > /dev/null; sudo apt-get install -y -q libvirglrenderer1 libegl1 libgles2 libgl1-mesa-dri > /dev/null; fi
       - name: Import
         run: |
-          mkdir -p data out; echo gpu=off > data/settings; df -h . | tail -1; free -m | sed -n 2p; nproc
-          curl -sSfL --retry 3 -o rom.zip https://axisgsi.dolbaeb.me/storage/pixel/Pixel-17-lynx-17239458-17122026-AxisGSI.zip
-          ANDROGSI_DATA=$PWD/data rust/target/release/androgsi-cli import rom.zip 2> /dev/null | tail -n 12; rm rom.zip
+          mkdir -p data out; [ ${{ matrix.graphics }} = gpu ] || echo gpu=off > data/settings; df -h . | tail -1; free -m | sed -n 2p; nproc
+          [ -f rom.zip ] || curl -sSfL --retry 3 -o rom.zip https://axisgsi.dolbaeb.me/storage/pixel/Pixel-17-lynx-17239458-17122026-AxisGSI.zip
+          ANDROGSI_DATA=$PWD/data rust/target/release/androgsi-cli import rom.zip 2> /dev/null | tail -n 12
       - name: Boot
         run: |
           export ANDROGSI_DATA=$PWD/data ANDROGSI_KERNEL=$PWD/programs
@@ -185,4 +194,4 @@ jobs:
           .github/pictures.sh out
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
-        with: {name: test, path: out}
+        with: {name: "test-${{ matrix.graphics }}", path: out}
