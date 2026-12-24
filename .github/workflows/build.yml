@@ -153,10 +153,20 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: {name: AndroGsi-apk, path: out/*.apk}
 
+  # The GSI of the test, fetched once and then kept in the cache.
+  rom:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/cache@v4
+        id: rom
+        with: {path: rom.zip, key: rom-17239458, lookup-only: true}
+      - if: steps.rom.outputs.cache-hit != 'true'
+        run: curl -sSfL --retry 3 -o rom.zip https://axisgsi.dolbaeb.me/storage/pixel/Pixel-17-lynx-17239458-17122026-AxisGSI.zip
+
   # On an ARM64 computer: the app's own code imports a real GSI and starts it with the kernel and the vendor side of the APK. What
   # Android itself forbids an app does not show here.
   test:
-    needs: [kernel, vendor, app]
+    needs: [kernel, vendor, app, rom]
     if: ${{ !cancelled() && needs.kernel.result == 'success' && needs.vendor.result == 'success' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
@@ -177,9 +187,8 @@ jobs:
       - run: rustup toolchain install stable --profile minimal
       - uses: Swatinem/rust-cache@v2
         with: {workspaces: rust}
-      - uses: actions/cache@v4
-        id: rom
-        with: {path: rom.zip, key: rom-17239458}
+      - uses: actions/cache/restore@v4
+        with: {path: rom.zip, key: rom-17239458, fail-on-cache-miss: true}
       - name: Build
         run: |
           (cd rust && cargo build --release); chmod +x programs/*
@@ -187,7 +196,6 @@ jobs:
       - name: Import
         run: |
           mkdir -p data out; [ ${{ matrix.graphics }} = gpu ] || echo gpu=off > data/settings; df -h . | tail -1; free -m | sed -n 2p; nproc
-          [ -f rom.zip ] || curl -sSfL --retry 3 -o rom.zip https://axisgsi.dolbaeb.me/storage/pixel/Pixel-17-lynx-17239458-17122026-AxisGSI.zip
           ANDROGSI_DATA=$PWD/data rust/target/release/androgsi-cli import rom.zip 2> /dev/null | tail -n 12
       - name: Boot
         run: |
