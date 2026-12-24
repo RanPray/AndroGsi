@@ -45,9 +45,14 @@ fn get(name: &'static jni::strings::JNIStr) -> String {
     }).unwrap_or_default()
 }
 
-pub fn pick_iso() { call(jni_str!("pickIso"), ""); }
-/// The document picked since the last call.
-pub fn picked_iso() -> Option<String> { Some(get(jni_str!("pickedIso"))).filter(|s| !s.is_empty()) }
+/// Android's file picker. `kind` comes back with the file: "rom" or "apk".
+pub fn pick(kind: &str) { call(jni_str!("pick"), kind); }
+/// The document picked since the last call: its kind, its name and its address.
+pub fn picked() -> Option<(String, String, String)> {
+    let t = get(jni_str!("picked"));
+    let mut p = t.splitn(3, '\n').map(String::from);
+    Some((p.next()?, p.next()?, p.next()?))
+}
 /// Opens a picked document (content URI) as a file.
 pub fn open_uri(uri: &str) -> Option<std::fs::File> {
     use std::os::fd::FromRawFd;
@@ -85,18 +90,14 @@ pub fn system_bar_insets() -> Option<(i32, i32)> {
     Some((t.parse().ok()?, b.parse().ok()?))
 }
 
-/// The system's screen alone, held sideways, or the app as it was.
-pub fn fullscreen(on: bool) { call(jni_str!("fullscreen"), if on { "on" } else { "" }); }
-pub fn desktop(on: bool) { call(jni_str!("desktop"), if on { "on" } else { "" }); }
-pub fn soft_keyboard() { call(jni_str!("softKeyboard"), ""); }
+/// The ROM's screen on all of the phone, which then stays on.
+pub fn immersive(on: bool) { call(jni_str!("immersive"), if on { "on" } else { "" }); }
 
-/// Touches, keys and the mouse, as MainActivity hands them over on Android's own thread.
-pub enum Event { Touch(i32, i32, f32, f32), Key(i32, i32, bool), Mouse(f32, f32, f32), Button(i32, bool) }
+/// Touches and keys, as MainActivity hands them over on Android's own thread.
+pub enum Event { Touch(i32, i32, f32, f32), Key(i32, i32, bool) }
 pub static EVENTS: std::sync::Mutex<Vec<Event>> = std::sync::Mutex::new(Vec::new());
 fn event(e: Event) { EVENTS.lock().unwrap().push(e); crate::wake(); }
 
 type P = *mut std::ffi::c_void;
 #[no_mangle] extern "system" fn Java_com_androgsi_MainActivity_touch(_: P, _: P, id: i32, phase: i32, x: f32, y: f32) { event(Event::Touch(id, phase, x, y)); }
 #[no_mangle] extern "system" fn Java_com_androgsi_MainActivity_key(_: P, _: P, code: i32, scan: i32, down: u8) { event(Event::Key(code, scan, down != 0)); }
-#[no_mangle] extern "system" fn Java_com_androgsi_MainActivity_mouse(_: P, _: P, dx: f32, dy: f32, wheel: f32) { event(Event::Mouse(dx, dy, wheel)); }
-#[no_mangle] extern "system" fn Java_com_androgsi_MainActivity_button(_: P, _: P, code: i32, down: u8) { event(Event::Button(code, down != 0)); }

@@ -83,7 +83,40 @@ fn order(l: &str) {
     }
 }
 
-fn shot(screen: &str, out: &str, rest: &[&str]) { picture(rest, out, |_| fail(screen)); }
+fn shot(screen: &str, out: &str, rest: &[&str]) {
+    use androgsi::{apk, machine};
+    let state = |p: Phase| *system::STATE.lock().unwrap() = (p, "Pixel-17-AxisGSI".into());
+    let on = || *machine::STATE.lock().unwrap() = machine::State::On;
+    picture(rest, out, |u| match screen {
+        "home" => {}
+        "import" => state(Phase::Unpacking { done: 1_790_000_000, total: 4_184_408_064 }),
+        "failed" => state(Phase::Failed(androgsi::msg!("The zip is incomplete. Download it again.").into())),
+        "device" => u.act(ui::Action::Tab(1)),
+        "settings" => u.act(ui::Action::Tab(2)),
+        "log" => u.act(ui::Action::Log),
+        "remove" => u.act(ui::Action::Remove),
+        "apk" => { on(); apk::set(apk::State::Sending { name: "Aurora Store.apk".into(), done: 6_100_000, total: 9_400_000 }); u.act(ui::Action::Resume); u.act(ui::Action::Sheet(ui::Sheet::Apk)); }
+        // The log in rest[1], and the picture of `boot` in rest[2] as the ROM's screen.
+        "boot" | "rom" => {
+            on();
+            system::STATE.lock().unwrap().1 = "Android 17".into();
+            if let Some(l) = rest.get(1) { machine::replay(&std::fs::read_to_string(l).unwrap()); }
+            if let Some(p) = rest.get(2) {
+                let mut r = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(p).unwrap())).read_info().unwrap();
+                let mut px = vec![0; r.output_buffer_size()];
+                let i = r.next_frame(&mut px).unwrap();
+                for p in px.chunks_exact_mut(4) { p.swap(0, 2); }
+                let mut s = androgsi::androgpu::SCREEN.lock().unwrap();
+                (s.w, s.h, s.px) = (i.width, i.height, px);
+                s.all();
+                u.size = (i.width, i.height);
+            }
+            u.act(ui::Action::Resume);
+            if screen == "boot" { u.act(ui::Action::Sheet(ui::Sheet::Boot)); }
+        }
+        s => fail(s),
+    });
+}
 
 /// Draws a screen into a PNG. `prepare` opens it.
 fn picture(rest: &[&str], out: &str, prepare: impl FnOnce(&mut ui::Ui)) {

@@ -38,11 +38,8 @@ pub fn cpus() -> u64 {
     let all = std::thread::available_parallelism().map_or(4, |n| n.get() as u64).min(8);
     number("cpus").unwrap_or(all).clamp(1, all)
 }
-/// How far the pointer goes for a finger's way.
-pub fn speed() -> f32 { match get("speed").as_deref() { Some("slow") => 0.6, Some("fast") => 1.7, _ => 1.0 } }
 /// Whether the system's OpenGL may run on the phone's GPU.
 pub fn accelerated() -> bool { get("gpu").is_none() }
-pub fn keys() -> bool { get("keys").is_none() }
 
 #[cfg(test)]
 mod tests {

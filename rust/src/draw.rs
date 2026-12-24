@@ -144,7 +144,7 @@ impl<'a> Draw<'a> {
         let q = Quad { rect: [((x + self.ox) * self.s).round(), (y * self.s).round(), g.w, g.h], uv: g.uv, color: c, params: [0.0, 1.0, 0.0, 0.0], ..Default::default() };
         self.push(l, q);
     }
-    /// The AndroGsi logo (a laptop), `size` dp square.
+    /// The AndroGsi logo (a phone in a phone), `size` dp square.
     pub fn logo(&mut self, l: Layer, x: f32, y: f32, size: f32) {
         self.rect(l, x, y, size, size, size * 0.223, rgba(0x1C1C1E, 1.0));
         self.icon(l, "logo-body", x, y, size, rgba(GREEN, 1.0));

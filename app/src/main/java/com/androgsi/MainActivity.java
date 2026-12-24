@@ -5,7 +5,6 @@ import android.app.NativeActivity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
-import android.content.pm.ActivityInfo;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.InputDevice;
@@ -15,84 +14,33 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
-import android.view.inputmethod.InputMethodManager;
 
 /** What the Rust app (libandrogsi.so) cannot do itself, as small methods it calls over JNI. */
 public class MainActivity extends NativeActivity {
     private static final int PICK = 7;
     private volatile String picked;
+    private String kind = "";
     private boolean full;
 
     static { System.loadLibrary("androgsi"); }
     private static native void touch(int id, int phase, float x, float y);
     private static native void key(int code, int scan, boolean down);
-    private static native void mouse(float dx, float dy, float wheel);
-    /** `code`: Linux's, as BTN_LEFT. */
-    private static native void button(int code, boolean down);
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        // NativeActivity hands its input to native code, which knows no mouse. Taken back, it comes to the methods below.
+        // NativeActivity hands its input to native code. Taken back, it comes to the methods below.
         getWindow().takeInputQueue(null);
-        View v = pointer();
-        v.setOnCapturedPointerListener((view, e) -> { mouseEvent(e, e.getX(), e.getY()); return true; });
     }
-
-    private View pointer() { return ((android.view.ViewGroup) findViewById(android.R.id.content)).getChildAt(0); }
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
-        // The first press of a mouse gives its pointer to the system, which moves it by steps and has no edges.
-        if (e.isFromSource(InputDevice.SOURCE_MOUSE)) { hover(e); return true; }
         int a = e.getActionMasked(), i = e.getActionIndex();
         if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_POINTER_DOWN) touch(e.getPointerId(i), 0, e.getX(i), e.getY(i));
         else if (a == MotionEvent.ACTION_MOVE) for (int p = 0; p < e.getPointerCount(); p++) touch(e.getPointerId(p), 1, e.getX(p), e.getY(p));
         else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_POINTER_UP) touch(e.getPointerId(i), 2, e.getX(i), e.getY(i));
         else if (a == MotionEvent.ACTION_CANCEL) for (int p = 0; p < e.getPointerCount(); p++) touch(e.getPointerId(p), 2, -1, -1);
         return true;
-    }
-
-    @Override
-    public boolean dispatchGenericMotionEvent(MotionEvent e) {
-        if (!e.isFromSource(InputDevice.SOURCE_MOUSE)) return super.dispatchGenericMotionEvent(e);
-        hover(e);
-        return true;
-    }
-
-    private volatile boolean desktop;
-    private float lastX, lastY;
-
-    /** A mouse whose pointer is Android's: in the app it is a finger; on the system's screen its pointer is caught. */
-    private void hover(MotionEvent e) {
-        if (desktop) {
-            if (!pointer().hasPointerCapture()) { pointer().setFocusable(true); pointer().requestFocus(); pointer().requestPointerCapture(); }
-            mouseEvent(e, e.getX() - lastX, e.getY() - lastY);
-            lastX = e.getX(); lastY = e.getY();
-            return;
-        }
-        int a = e.getActionMasked();
-        if (a == MotionEvent.ACTION_DOWN) touch(0, 0, e.getX(), e.getY());
-        else if (a == MotionEvent.ACTION_MOVE) touch(0, 1, e.getX(), e.getY());
-        else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) touch(0, 2, e.getX(), e.getY());
-    }
-
-    private float restX, restY;
-    private void mouseEvent(MotionEvent e, float dx, float dy) {
-        int a = e.getActionMasked();
-        if (a == MotionEvent.ACTION_MOVE || a == MotionEvent.ACTION_HOVER_MOVE) {
-            // Steps between two reports, and parts of a pixel, are not lost.
-            for (int h = 0; h < e.getHistorySize() && pointer().hasPointerCapture(); h++) { dx += e.getHistoricalX(h); dy += e.getHistoricalY(h); }
-            restX += dx; restY += dy;
-            int ix = (int) restX, iy = (int) restY;
-            restX -= ix; restY -= iy;
-            if (ix != 0 || iy != 0) mouse(ix, iy, 0);
-        } else if (a == MotionEvent.ACTION_SCROLL) mouse(0, 0, Math.signum(e.getAxisValue(MotionEvent.AXIS_VSCROLL)));
-        else if (a == MotionEvent.ACTION_BUTTON_PRESS || a == MotionEvent.ACTION_BUTTON_RELEASE) {
-            int b = e.getActionButton();
-            int code = b == MotionEvent.BUTTON_PRIMARY ? 0x110 : b == MotionEvent.BUTTON_SECONDARY ? 0x111 : b == MotionEvent.BUTTON_TERTIARY ? 0x112 : 0;
-            if (code != 0) button(code, a == MotionEvent.ACTION_BUTTON_PRESS);
-        }
     }
 
     @Override
@@ -106,20 +54,17 @@ public class MainActivity extends NativeActivity {
         return true;
     }
 
-    /** Whether the system's screen shows: only then does it get the mouse. */
-    public void desktop(String on) {
-        desktop = !on.isEmpty();
+    /** The ROM's screen on all of the phone, which then stays on. */
+    public void immersive(String on) {
         runOnUiThread(() -> {
-            if (!desktop) pointer().releasePointerCapture();
-            getWindow().setFlags(desktop ? WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON : 0, WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            full = !on.isEmpty();
+            getWindow().setFlags(full ? WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON : 0, WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            bars();
         });
     }
 
-    public void fullscreen(String on) { runOnUiThread(() -> { full = !on.isEmpty(); bars(); }); }
-
     @SuppressWarnings("deprecation")
     private void bars() {
-        setRequestedOrientation(full ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         WindowManager.LayoutParams p = getWindow().getAttributes();
         p.layoutInDisplayCutoutMode = full ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
         getWindow().setAttributes(p);
@@ -134,18 +79,11 @@ public class MainActivity extends NativeActivity {
     @Override
     public void onWindowFocusChanged(boolean focus) { super.onWindowFocusChanged(focus); if (focus && full) bars(); }
 
-    public void softKeyboard(String unused) {
+    /** `what` comes back with the file: "rom" or "apk". */
+    public void pick(String what) {
         runOnUiThread(() -> {
-            View v = pointer();
-            v.setFocusableInTouchMode(true);
-            v.requestFocus();
-            getSystemService(InputMethodManager.class).toggleSoftInputFromWindow(v.getWindowToken(), InputMethodManager.SHOW_FORCED, 0);
-        });
-    }
-
-    public void pickIso(String unused) {
-        runOnUiThread(() -> {
-            // Many file apps have no type for ISOs.
+            kind = what;
+            // Many file apps have no type for either.
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
             try { startActivityForResult(i, PICK); } catch (Exception ignored) { }
         });
@@ -154,10 +92,17 @@ public class MainActivity extends NativeActivity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == PICK && result == RESULT_OK && data != null && data.getData() != null) picked = data.getData().toString();
+        if (request == PICK && result == RESULT_OK && data != null && data.getData() != null) picked = kind + "\n" + name(data.getData()) + "\n" + data.getData();
     }
 
-    public String pickedIso() { String p = picked; picked = null; return p; }
+    private String name(Uri u) {
+        try (android.database.Cursor c = getContentResolver().query(u, new String[] { android.provider.OpenableColumns.DISPLAY_NAME }, null, null, null)) {
+            if (c != null && c.moveToFirst() && c.getString(0) != null) return c.getString(0).replace('\n', ' ');
+        } catch (RuntimeException ignored) { }
+        return "ROM";
+    }
+
+    public String picked() { String p = picked; picked = null; return p; }
 
     /** A file descriptor for a picked document, owned by the caller, or -1. */
     public int openFd(String uri) {

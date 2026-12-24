@@ -210,8 +210,12 @@ impl ApplicationHandler for App {
             WindowEvent::Focused(true) => {
                 #[cfg(target_os = "android")]
                 {
-                    if let Some(uri) = android::picked_iso() {
-                        match android::open_uri(&uri) { Some(f) => self.ui.open_iso(f, std::env::consts::ARCH), None => self.ui.refused = Some(msg!("This file cannot be read").into()) }
+                    if let Some((kind, name, uri)) = android::picked() {
+                        match android::open_uri(&uri) {
+                            Some(f) if kind == "apk" => self.ui.open_apk(f, &name),
+                            Some(f) => self.ui.open_rom(f, &name),
+                            None => self.ui.toast(tr!("This file cannot be read")),
+                        }
                     }
                 }
                 self.ui.look_again();

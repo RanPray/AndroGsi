@@ -53,3 +53,16 @@ service androgsi-agent /vendor/bin/androgsi-agent
     user shell
     group shell inet
     seclabel u:r:init:s0
+
+# How far the start has come, for the app (machine.rs).
+on post-fs-data
+    write /dev/kmsg "<2>androgsi: stage data"
+
+on property:init.svc.zygote=running
+    write /dev/kmsg "<2>androgsi: stage zygote"
+
+on property:init.svc.bootanim=running
+    write /dev/kmsg "<2>androgsi: stage animation"
+
+on property:sys.boot_completed=1
+    write /dev/kmsg "<2>androgsi: stage home"

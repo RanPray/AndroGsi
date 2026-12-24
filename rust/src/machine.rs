@@ -6,6 +6,7 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
 use std::sync::Mutex;
 
 #[derive(Clone, PartialEq, Debug)]
@@ -15,6 +16,30 @@ pub static STATE: Mutex<State> = Mutex::new(State::Off);
 /// What the kernel and the system wrote on the serial line, without colours. Also in `console.log` of the data folder.
 pub static CONSOLE: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static GROUP: Mutex<Option<i32>> = Mutex::new(None);
+static STAGE: AtomicU8 = AtomicU8::new(0);
+static BEGAN: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+/// How long the ROM took to its home screen, or ran until it ended.
+static TOOK: Mutex<Option<u64>> = Mutex::new(None);
+static RENDERER: Mutex<Option<String>> = Mutex::new(None);
+
+/// The marks of a start, in the ROM's log: the kernel's first line, our first program's last, then what init.androgsi.rc writes.
+const MARKS: [&str; 6] = ["Linux version ", "the GSI's own init takes over", "androgsi: stage data", "androgsi: stage zygote", "androgsi: stage animation", "androgsi: stage home"];
+/// The stage in which the ROM shows its home screen.
+pub const HOME: u8 = MARKS.len() as u8;
+/// How many of the marks were seen.
+pub fn stage() -> u8 { STAGE.load(Relaxed) }
+/// Seconds of the start, or of the last one.
+pub fn seconds() -> Option<u64> { TOOK.lock().unwrap().or_else(|| BEGAN.lock().unwrap().map(|b| b.elapsed().as_secs())) }
+/// What the ROM's SurfaceFlinger says it draws with.
+pub fn renderer() -> Option<String> { RENDERER.lock().unwrap().clone() }
+
+fn look(l: &str) {
+    if let Some(i) = MARKS.iter().rposition(|m| l.contains(m)).filter(|i| *i as u8 >= stage()) {
+        STAGE.store(i as u8 + 1, Relaxed);
+        if i as u8 + 1 == HOME { *TOOK.lock().unwrap() = seconds(); }
+    }
+    if l.contains("RenderEngine") { if let Some((_, r)) = l.split_once("renderer").and_then(|(_, r)| r.split_once(": ")) { *RENDERER.lock().unwrap() = Some(r.trim().into()); } }
+}
 
 pub fn state() -> State { STATE.lock().unwrap().clone() }
 
@@ -29,7 +54,11 @@ fn programs() -> PathBuf {
 
 /// Starts the ROM in the folder `os`. `size` is the screen's in pixels, `density` how many of them Android takes for an inch.
 pub fn start(os: &Path, name: &str, size: (u32, u32), density: u32) -> Result<(), String> {
+    if state() == State::On { return Err(msg!("A ROM is running already").into()); }
     CONSOLE.lock().unwrap().clear();
+    STAGE.store(0, Relaxed);
+    *BEGAN.lock().unwrap() = Some(std::time::Instant::now());
+    (*TOOK.lock().unwrap(), *RENDERER.lock().unwrap()) = (None, None);
     run(os, name, size, density).map_err(|e| { say(format!("androgsi: {e}")); e.to_string() })
 }
 
@@ -65,7 +94,6 @@ fn line() -> io::Result<(File, OwnedFd)> {
 }
 
 fn run(os: &Path, name: &str, (w, h): (u32, u32), density: u32) -> io::Result<()> {
-    if state() == State::On { return Err(Error::other(msg!("A ROM is running already"))); }
     let programs = programs();
     for f in ["libkernel.so", "libinitrd.so", "libvendor.so", "libmetadata.so"] {
         if !programs.join(f).exists() { log::error!("no {f}"); return Err(Error::other(msg!("This version of AndroGsi has no kernel"))); }
@@ -131,6 +159,7 @@ fn run(os: &Path, name: &str, (w, h): (u32, u32), density: u32) -> io::Result<()
         crate::apk::forget();
         say(format!("androgsi: the kernel ended, {}", how.map_or_else(|e| e.to_string(), |s| s.to_string())));
         let why = fault(&CONSOLE.lock().unwrap());
+        if stage() != HOME { *TOOK.lock().unwrap() = seconds(); }
         *STATE.lock().unwrap() = State::Ended(why);
         #[cfg(target_os = "android")]
         crate::android::keep("");
@@ -156,6 +185,7 @@ fn listen(mut line: File, file: &str, mark: &str) {
             now.clear();
             if l.is_empty() { continue; }
             let l = format!("[{:7.2}] {mark}{l}", began.elapsed().as_secs_f32());
+            look(&l);
             if let Some(f) = &mut log { let _ = writeln!(f, "{l}"); }
             let mut all = CONSOLE.lock().unwrap();
             if all.len() >= 5000 { all.drain(..1000); }
@@ -179,15 +209,8 @@ fn plain(l: &str) -> String {
     out.trim_end().to_string()
 }
 
-/// The console of the last start, of an earlier run of the app too.
-pub fn last_log() -> Vec<String> {
-    let now = CONSOLE.lock().unwrap().clone();
-    if !now.is_empty() { return now; }
-    std::fs::read_to_string(crate::data_dir().join("console.log")).map(|t| t.lines().map(String::from).collect()).unwrap_or_default()
-}
-
-/// The power button: the system shuts down by itself.
-pub fn power() { input::key(116, true); input::key(116, false); }
+/// Shows a log of an earlier start, for a picture of the app.
+pub fn replay(log: &str) { for l in log.lines() { look(l); CONSOLE.lock().unwrap().push(l.into()); } }
 
 /// Pulls the plug.
 pub fn kill() { if let Some(g) = *GROUP.lock().unwrap() { unsafe { libc::kill(-g, libc::SIGKILL); } } }
@@ -199,6 +222,13 @@ mod tests {
         let l = |t: &[&str]| t.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(super::fault(&l(&["[  9.10] reboot: Power down", "[  9.20] Kernel panic - not syncing: x"])), "");
         assert_eq!(super::fault(&l(&["[  9.10] Kernel panic - not syncing: x", "more"])), "Kernel panic - not syncing: x");
+    }
+    #[test]
+    fn stages() {
+        super::look("[ 9.1] Linux version 7.3"); super::look("[ 20.0] androgsi: stage zygote"); super::look("[ 21.0] androgsi: stage data");
+        assert_eq!(super::stage(), 4);
+        super::look("· I/RenderEngine(  300): renderer  : virgl (Adreno (TM) 825)");
+        assert_eq!(super::renderer().unwrap(), "virgl (Adreno (TM) 825)");
     }
     #[test]
     fn plain() {

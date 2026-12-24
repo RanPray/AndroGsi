@@ -1,74 +1,84 @@
-Being imported. Tap to see it.
-Is running. Tap to see its screen.
-The file name says arm64 or aarch64
-For Intel and AMD PCs. Cannot run on a phone's chip.
-Recognised, does not start yet
-Share the log
-Import ISO
-Linux for ARM64: made for the kind of CPU that phones have.
-Size of the ISO
-Files in it
-Starts as
-Free storage
-Cancel
-Import
-Imported.
-The import stopped.
-You can leave the app: a notification stays until it is done.
-Copying
-Comparing
-Done
-Stopped
-Back
+Checked again
+From the next start of the ROM
+No ROM yet
+Import a GSI as a zip
+ROM ready
+Waits for a ROM
+Running
+Starting
+Off
+Open
+Stop
 Start
-Checks the phone, then starts the system you pick.
-Android ends a system that runs more than 32 programs. Tap here, turn on "Disable child process restrictions" and come back.
-BOOT FROM
+Checking
+Unpacking
+Cancel
+A zip with an ARM64 GSI in it, for Android 17. Your phone's own system stays as it is.
+Imported and checked.
+Import zip
+Delete
+Device
+What a ROM needs, and what this phone has.
+Android ends an app that runs more than 32 programs, and a ROM runs over a hundred. Tap here, turn on "Disable child process restrictions" and come back.
+Android can pause the ROM while you use another app. Tap here to let AndroGsi run in the background.
+Check again
 Settings
-For the next start of a system.
+For the next start of the ROM.
 Auto
 All
-Slow
-Fast
-Normal
-On
-Off
-SYSTEM
-RAM for the system
+RAM for the ROM
 CPU cores
-CONTROLS
-Pointer speed
-Key row
+Graphics
+Install an APK
+Delete this ROM
+APP
 Language
-HELP
-Boot log
-A real keyboard and mouse are more comfortable
-As the phone
+Watch the start
+Share the log
+Back
 This is all that is sent. None of your files are in it.
-What the kernel and the system wrote at the last start.
-Nothing yet
 Share
+Kernel
+System
+Data
+Android
+Boot animation
+Home screen
+The ROM is off
+The ROM stopped
+The ROM is running
+Reached the home screen
+not told yet
 Exit
-The system is off.
-Touchpad
-Tap to click, two fingers to right-click and scroll
-The system shuts down by itself, like a PC when its power button is pressed.
-The imported ISO is deleted from the app. Your own file stays.
-Shut down?
-Delete this system?
-Shut down
-Delete
-Importing the ISO
-This is Windows. AndroGsi cannot start Windows yet, only Linux.
-This ISO is for Intel and AMD PCs (x86). Pick the ARM64 one: its name says arm64 or aarch64.
-This ISO holds no system that AndroGsi knows
-The ISO is incomplete. Download it again.
+Going into the ROM
+The ROM installs it
+Installed. It is among the ROM's apps.
+Not installed
+The ROM is ready for APKs
+Pick an ARM64 APK from this phone.
+The ROM still starts
+APKs can go in once it is at its home screen.
+Start it first. APKs go into the running ROM.
+Close
+Pick an APK
+Delete this ROM?
+Its apps and data in AndroGsi go too. Your zip stays.
+Stop the ROM?
+What is not saved in it is lost, as when a battery is pulled out.
+Home
+Importing the ROM
 Not enough free storage
-The copy differs from the ISO. Try again.
+This GSI is not for ARM64 phones. Pick the arm64 one.
+The storage gave back something else than was written. Try again.
 Android's process limit
-A system is running already
+On
+Free storage
 This file cannot be read
-This file is not an ISO
+The system is off.
+This file is not an APK
+The system did not take the APK. Try again in a moment.
+This file holds no GSI
+The zip is incomplete. Download it again.
+The zip is damaged. Download it again.
+A ROM is running already
 This version of AndroGsi has no kernel
-Graphics on the GPU
-Android can pause the system while you use another app. Tap here to let AndroGsi run in the background.

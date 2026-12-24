@@ -62,7 +62,7 @@ macro_rules! icon_src {
         }
     };
 }
-icon_src!("hard-drive", "info", "triangle-alert", "chevron-right", "trash-2", "scroll-text", "circle-check", "circle-x", "circle-alert", "folder-open", "package", "terminal", "maximize", "power", "keyboard", "chevron-left", "chevron-up", "chevron-down", "settings", "cpu", "memory-stick", "languages", "gauge", "share-2", "check");
+icon_src!("hard-drive", "info", "triangle-alert", "chevron-right", "chevron-down", "trash-2", "scroll-text", "circle-check", "circle-x", "circle-alert", "package", "power", "settings", "cpu", "memory-stick", "languages", "gauge", "share-2", "check", "house", "smartphone", "play", "refresh-cw", "file-up", "package-plus", "monitor-smartphone", "layers", "x");
 
 impl Atlas {
     pub fn new() -> Self {
