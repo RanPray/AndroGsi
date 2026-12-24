@@ -181,6 +181,8 @@ jobs:
           export ANDROGSI_DATA=$PWD/data ANDROGSI_KERNEL=$PWD/programs
           timeout -s KILL 460 rust/target/release/androgsi-cli boot 420 out < /dev/null > out/run.txt 2>&1 || true
           head -c 60000 out/run.txt; echo; echo ======; tail -n 150 out/run.txt; cp data/*.log out/
+          echo; echo ====== system.log; head -c 90000 out/system.log
+          .github/pictures.sh out
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with: {name: test, path: out}
