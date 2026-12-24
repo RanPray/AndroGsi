@@ -1,13 +1,17 @@
-set -x
 API=https://androidbuildinternal.googleapis.com/android/internal/build/v3
-for b in aosp-android-latest-release aosp-main; do
-  curl -sS -m 60 -o s.json "https://ci.android.com/builds/branches/$b/status.json"; head -c 300 s.json; echo
-  python3 - <<'P'
-import json
-try: d=json.load(open('s.json'))
-except Exception as e: print('no',e); raise SystemExit
-for t in d.get('targets',[]):
-    if 'arm64' in json.dumps(t.get('target',t))[:300]: print(json.dumps(t)[:300])
-P
+B=17174557; T=aosp_cf_arm64_only_phone-userdebug
+curl -sS "https://ci.android.com/builds/branches/aosp-android-latest-release/status.json" | python3 -c "
+import json,sys
+for t in json.load(sys.stdin)['targets']: print(t['name'],t['last_known_good_build'])"
+curl -sS "$API/builds/$B/$T/attempts/latest/artifacts?maxResults=1000" | python3 -c "
+import json,sys
+d=json.load(sys.stdin)
+for a in d.get('artifacts',[]): print(a['name'],a.get('size'))
+print(str(d)[:300])" | grep -v -E 'test|\.txt|symbols' | head -60
+F=aosp_cf_arm64_only_phone-img-$B.zip
+curl -sSfL -o cf.zip "$API/builds/$B/$T/attempts/latest/artifacts/$F/url?redirect=true"; ls -la cf.zip; mkdir cf; unzip -o -q cf.zip -d cf; ls -la cf; file cf/*.img
+sudo apt-get install -y -q erofs-utils android-sdk-libsparse-utils f2fs-tools > /dev/null 2>&1
+cd cf; for i in vendor odm vendor_dlkm odm_dlkm system_dlkm; do
+ [ -f $i.img ] || continue; file $i.img | grep -q sparse && simg2img $i.img r && mv r $i.img; echo "== $i"; file $i.img
+ mkdir m_$i; sudo mount -o ro,loop $i.img m_$i && (cd m_$i; sudo find . -type f -printf '%s %p\n' | sort -k2 | grep -v -E '\.ko$')
 done
-lscpu; df -h .; getconf PAGESIZE; uname -a; ls /dev/kvm
