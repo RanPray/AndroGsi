@@ -24,7 +24,23 @@ P
 python3 /tmp/lp.py s.raw; rm s.raw
 for i in vendor odm vendor_dlkm odm_dlkm system_dlkm; do
  [ -f $i.img ] || continue; file $i.img | grep -q sparse && simg2img $i.img r && mv r $i.img; echo "== $i"; file $i.img
- mkdir m_$i; sudo mount -o ro,loop $i.img m_$i && (cd m_$i; sudo find . -type f -printf '%s %p\n' | sort -k2 | grep -v -E '\.ko$')
+ mkdir m_$i; sudo mount -o ro,loop $i.img m_$i && true
 done
-echo "== props"; cat m_vendor/build.prop m_odm/etc/build.prop; echo "== manifest"; cat m_vendor/etc/vintf/manifest.xml m_vendor/etc/selinux/plat_sepolicy_vers.txt
-echo "== fstab"; cat m_vendor/etc/fstab.cf.*; echo "== rc"; cat m_vendor/etc/init/hw/*.rc
+sudo bash -c '
+for f in m_vendor/build.prop m_odm/etc/build.prop m_vendor/etc/init/*.rc m_vendor/ueventd.rc m_vendor/etc/ueventd.rc m_vendor/etc/vintf/compatibility_matrix.xml m_vendor/etc/selinux/vendor_file_contexts m_vendor/etc/audio_policy_configuration.xml; do echo "=== $f"; cat $f; done
+python3 - <<P
+import zipfile,glob
+for a in sorted(glob.glob("m_vendor/apex/*.apex")):
+    z=zipfile.ZipFile(a); open("/tmp/p.img","wb").write(z.read("apex_payload.img"))
+    import subprocess as s
+    s.run("mkdir -p /tmp/ap; mount -o ro,loop /tmp/p.img /tmp/ap",shell=1)
+    print("=== APEX",a, [i.file_size for i in z.infolist() if "payload" in i.filename], flush=True)
+    s.run("cd /tmp/ap; find . -type f -printf \"%s %p\\n\"; cat etc/*.rc 2>/dev/null; umount -l /tmp/ap",shell=1)
+P
+'
+unpack() { python3 - "$1" <<'P'
+import sys,struct
+d=open(sys.argv[1],'rb').read(); print(d[:8], len(d)); i=d.find(b'androidboot'); print(d[i-200 if i>200 else 0:i+1500])
+P
+}
+unpack vendor_boot.img; unpack init_boot.img
