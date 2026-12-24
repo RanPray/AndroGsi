@@ -1,0 +1,71 @@
+name: Build APK
+
+on:
+  push:
+    branches: ['main', 'boot']
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+# A newer push makes the run of the older one pointless.
+concurrency: {group: build, cancel-in-progress: true}
+
+jobs:
+  # Linux as a program for Android, cached by what goes into it.
+  kernel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: kernel/out
+          key: kernel-${{ hashFiles('kernel/*.sh', 'kernel/androgsi.config', 'kernel/patches/*') }}
+      # Not the same kernel as before: what did not change comes from ccache.
+      - uses: actions/cache@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: ~/.cache/ccache
+          key: ccache-${{ github.run_id }}
+          restore-keys: ccache-
+      - name: Build the kernel
+        if: steps.cache.outputs.cache-hit != 'true'
+        env: {CCACHE_MAXSIZE: 600M, CCACHE_COMPILERCHECK: content, CCACHE_SLOPPINESS: 'time_macros,locale'}
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ccache flex bison bc cpio kmod libelf-dev libssl-dev clang lld > /dev/null
+          NDK=$(ls -d "$ANDROID_HOME"/ndk/*/ | sort -V | tail -1); export NDK="${NDK%/}"; echo "$NDK"
+          kernel/build.sh kernel/out; ccache -s
+      - uses: actions/upload-artifact@v4
+        with: {name: kernel, path: kernel/out}
+
+  # What lets the system's OpenGL run on the phone's GPU. The APK is built without it when this fails: the CPU draws then.
+  gpu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with: {path: gpu/out, key: "virgl-${{ hashFiles('gpu/*') }}"}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q > /dev/null; sudo apt-get install -y -q ninja-build pkg-config > /dev/null
+          python3 -m pip install -q --user --break-system-packages meson
+          NDK=$(ls -d "$ANDROID_HOME"/ndk/*/ | sort -V | tail -1); export NDK="${NDK%/}" PATH="$HOME/.local/bin:$PATH"
+          gpu/build.sh gpu/out
+      - uses: actions/upload-artifact@v4
+        with: {name: gpu, path: gpu/out}
+
+  # What takes the place of a phone's vendor partition and boot image, cached by what goes into it.
+  vendor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with: {path: vendor/out, key: "vendor-${{ hashFiles('vendor/**', 'guest/**') }}"}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          rustup target add aarch64-unknown-linux-musl; (cd guest && cargo build --release --target aarch64-unknown-linux-musl)
+          sudo apt-get update -q > /dev/null; sudo apt-get install -y -q erofs-utils android-sdk-libsparse-utils attr cpio > /dev/null
+          sudo vendor/build.sh vendor/out
+      - uses: actions/upload-artifact@v4
+        with: {name: vendor, path: vendor/out}
