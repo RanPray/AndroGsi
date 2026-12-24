@@ -635,16 +635,16 @@ impl Ui {
         let soft = gpu.contains("SwiftShader") || gpu.contains("llvmpipe");
         d.fit(Layer::Top, x, y + 75.0, 13.0, FontW::Medium, rgba(if soft { AMBER } else { MUTED }, 1.0), &format!("{}: {gpu}", tr!("Graphics")), w);
         // The log, its newest line last.
-        let (ly, line) = (y + 102.0, 12.5);
+        let (ly, line) = (y + 102.0, 13.5);
         let lh = h - 102.0 - 48.0 - 16.0 - 14.0 - self.bottom;
         d.rect(Layer::Top, x - 6.0, ly, w + 12.0, lh, 18.0, rgba(0x000000, 0.45));
-        let (rows, cols) = (((lh - 18.0) / line) as usize, ((w - 12.0) / d.measure(8.0, FontW::Mono, "0")) as usize);
+        let (rows, cols) = (((lh - 18.0) / line) as usize, ((w - 12.0) / d.measure(9.0, FontW::Mono, "0")) as usize);
         {
             let all = machine::CONSOLE.lock().unwrap();
             for (i, l) in all[all.len().saturating_sub(rows)..].iter().enumerate() {
                 let bad = l.contains("panic") || l.contains("Fatal") || l.contains("FATAL");
                 let l: String = l.chars().take(cols).collect();
-                d.text(Layer::Top, x + 4.0, ly + 9.0 + line * i as f32, 8.0, FontW::Mono, rgba(if bad { RED } else if l.contains("androgsi") { GREEN } else { 0xC4C4C9 }, 1.0), &l);
+                d.text(Layer::Top, x + 4.0, ly + 9.0 + line * i as f32, 9.0, FontW::Mono, rgba(if bad { RED } else if l.contains("androgsi") { GREEN } else { 0xC4C4C9 }, 1.0), &l);
             }
         }
         let by = ly + lh + 14.0;

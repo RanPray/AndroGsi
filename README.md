@@ -31,6 +31,7 @@ One `system.img` of a GSI for ARM64, raw or sparse, under any name that ends in 
 | RAM | 6 GB (*provisional*) | The ROM gets half of it unless Settings say otherwise |
 | Free storage | The unpacked image (often 3 to 5 GB) plus 4 GB (*provisional*) | The ROM's apps and data take more, up to half of what was free at its first start |
 | GPU | OpenGL ES 3.0, any maker | The ROM draws through the phone's own driver |
+| Memory pages | 4 KB | Nearly every phone. A few new ones can be switched to 16 KB, and a GSI does not run there |
 | Android | 9 | From Android 12 the limit on background processes has to be lifted first, see below |
 | Root | Not needed | |
 

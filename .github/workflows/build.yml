@@ -156,7 +156,7 @@ jobs:
   # On an ARM64 computer: the app's own code imports a real GSI and starts it with the kernel and the vendor side of the APK. What
   # Android itself forbids an app does not show here.
   test:
-    needs: [kernel, vendor]
+    needs: [kernel, vendor, app]
     if: ${{ !cancelled() && needs.kernel.result == 'success' && needs.vendor.result == 'success' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
@@ -170,6 +170,10 @@ jobs:
         with: {name: kernel, path: programs}
       - uses: actions/download-artifact@v4
         with: {name: vendor, path: programs}
+      # The APK that is put into the ROM is AndroGsi's own: large, and for ARM64 only.
+      - uses: actions/download-artifact@v4
+        if: needs.app.result == 'success'
+        with: {name: AndroGsi-apk, path: apk}
       - run: rustup toolchain install stable --profile minimal
       - uses: Swatinem/rust-cache@v2
         with: {workspaces: rust}
@@ -188,7 +192,8 @@ jobs:
       - name: Boot
         run: |
           export ANDROGSI_DATA=$PWD/data ANDROGSI_KERNEL=$PWD/programs
-          timeout -s KILL 460 rust/target/release/androgsi-cli boot 420 out < /dev/null > out/run.txt 2>&1 || true
+          for o in ready "wait 20" "apk $(ls $PWD/apk/*.apk)" "wait 5" "swipe 360 1500 360 300" "wait 25" end; do echo "$o"; done |
+            timeout -s KILL 640 rust/target/release/androgsi-cli boot 600 out > out/run.txt 2>&1 || true
           head -c 60000 out/run.txt; echo; echo ======; tail -n 150 out/run.txt; cp data/*.log out/
           echo; echo ====== system.log; head -c 90000 out/system.log
           .github/pictures.sh out

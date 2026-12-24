@@ -35,7 +35,7 @@ fn boot(seconds: u64, out: &std::path::Path) {
     let os = all.first().unwrap_or_else(|| fail("no ROM is imported"));
     machine::start(&os.path(), &os.name, (720, 1600), 320).unwrap_or_else(|e| fail(&e));
     // Orders from the standard input, for a test: `tap 360 800`, `swipe 360 1500 360 300`, `key 28`, `apk file`, `ready` (until
-    // APKs are taken), `wait 5` (seconds).
+    // APKs are taken), `wait 5` (seconds), `end`.
     std::thread::spawn(|| for l in std::io::stdin().lines().map_while(Result::ok) { order(&l); });
     let began = std::time::Instant::now();
     let (mut n, mut seen) = (0, 0);
@@ -78,6 +78,7 @@ fn order(l: &str) {
         }
         "ready" => while !apk::ready() { pause(500) },
         "apk" => { apk::install(std::fs::File::open(rest).unwrap(), rest.rsplit('/').next().unwrap().into()); while apk::busy() { pause(200) } println!("apk: {:?}", apk::state()); }
+        "end" => androgsi::machine::kill(),
         "wait" => pause(n[0] as u64 * 1000),
         _ => eprintln!("order: {l}"),
     }

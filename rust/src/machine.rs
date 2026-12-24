@@ -98,6 +98,8 @@ fn run(os: &Path, name: &str, (w, h): (u32, u32), density: u32) -> io::Result<()
     for f in ["libkernel.so", "libinitrd.so", "libvendor.so", "libmetadata.so"] {
         if !programs.join(f).exists() { log::error!("no {f}"); return Err(Error::other(msg!("This version of AndroGsi has no kernel"))); }
     }
+    // Its pages are pieces of the phone's memory, and cannot be smaller than the phone's own.
+    if unsafe { libc::sysconf(libc::_SC_PAGESIZE) } > 4096 { return Err(Error::other(msg!("This phone uses memory pages of 16 KB. A GSI needs a phone with 4 KB pages."))); }
     let dir = crate::data_dir().join("run");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir)?;

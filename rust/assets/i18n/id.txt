@@ -82,3 +82,4 @@ Zip-nya tidak lengkap. Download ulang.
 Zip-nya rusak. Download ulang.
 Sudah ada ROM yang berjalan
 Versi AndroGsi ini tidak punya kernel
+HP ini memakai halaman memori 16 KB. GSI butuh HP dengan halaman 4 KB.

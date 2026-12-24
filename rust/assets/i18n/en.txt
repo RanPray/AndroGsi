@@ -82,3 +82,4 @@ The zip is incomplete. Download it again.
 The zip is damaged. Download it again.
 A ROM is running already
 This version of AndroGsi has no kernel
+This phone uses memory pages of 16 KB. A GSI needs a phone with 4 KB pages.
