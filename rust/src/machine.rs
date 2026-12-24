@@ -127,7 +127,9 @@ fn run(os: &Path, name: &str, (w, h): (u32, u32), density: u32) -> io::Result<()
         .args(["con=null", "ssl=null", "ssl0=fd:0,fd:1", &format!("ssl1=fd:{0},fd:{0}", logs.as_raw_fd()), "console=ttyS0", "noreboot"])
         .args(["root=", "loop.max_part=7", "printk.devkmsg=on", "audit=0", "firmware_class.path=/vendor/firmware"])
         .args(["androidboot.hardware=androgsi", "androidboot.force_normal_boot=1", "androidboot.selinux=permissive", "androidboot.verifiedbootstate=orange"])
-        .args(["androidboot.serialno=ANDROGSI", "androidboot.slot_suffix=", &format!("androidboot.lcd_density={density}")])
+        .args(["androidboot.serialno=ANDROGSI", "androidboot.slot_suffix=",
+            // No sound card yet: the audio service plays into nothing instead of looking for one.
+            "androidboot.audio.tinyalsa.ignore_output=true", "androidboot.audio.tinyalsa.simulate_input=true", &format!("androidboot.lcd_density={density}")])
         .args(if gpu { ["androidboot.hardware.egl=mesa", "androidboot.opengles.version=196610"] } else { ["androidboot.hardware.egl=angle", "androidboot.opengles.version=196609"] })
         .args(std::env::var("ANDROGSI_ARGS").unwrap_or_default().split_whitespace())
         .current_dir(&dir).env_clear().env("HOME", ".").env("PATH", "/usr/bin:/bin:/system/bin");
