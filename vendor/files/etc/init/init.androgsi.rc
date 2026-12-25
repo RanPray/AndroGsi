@@ -43,6 +43,8 @@ on late-fs
 
 on post-fs-data
     mkdir /data/vendor/radio 0777 system system
+    # Android 15 and older switch it off here, just before this.
+    setprop sys.use_memfd true
 
 # Android's own loader ends the start when it finds a map from before it.
 on property:bpf.progs_loaded=1

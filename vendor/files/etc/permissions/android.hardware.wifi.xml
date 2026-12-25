@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- There is no Wi-Fi card, but every phone has one. Without these, the system servers of Samsung and Xiaomi end, and so do apps of Google's. -->
-<permissions>
-    <feature name="android.hardware.wifi" />
-    <feature name="android.hardware.wifi.direct" />
-</permissions>
