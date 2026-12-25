@@ -58,6 +58,34 @@ fn fresh_code() {
     say(&if how == 0 { "fresh code: right".to_string() } else { format!("fresh code: FAILED, {how:#x}") });
 }
 
+/// What this kernel costs on this phone, once at each start, for the log: how a phone compares with the computers of the tests.
+/// About a tenth of a second.
+fn costs() {
+    fn each(times: u32, mut f: impl FnMut(u32)) -> f64 {
+        let began = std::time::Instant::now();
+        for i in 0..times { f(i); }
+        began.elapsed().as_nanos() as f64 / 1000. / times as f64
+    }
+    let mut x = 1u64;
+    let work = each(1, |_| for _ in 0..20_000_000 { x = std::hint::black_box(x.wrapping_mul(6364136223846793005).wrapping_add(1)); });
+    let call = each(5000, |_| unsafe { libc::syscall(libc::SYS_getppid); });
+    let map = each(200, |_| unsafe {
+        let p = libc::mmap(std::ptr::null_mut(), 4096, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS, -1, 0);
+        if p != libc::MAP_FAILED { *p.cast::<u8>() = 1; libc::munmap(p, 4096); }
+    });
+    let fork = each(20, |_| unsafe {
+        let p = libc::fork();
+        if p == 0 { libc::_exit(0); }
+        libc::waitpid(p, std::ptr::null_mut(), 0);
+    });
+    let ((there, here), (back, answer)) = (std::sync::mpsc::channel::<()>(), std::sync::mpsc::channel::<()>());
+    let other = std::thread::spawn(move || while here.recv().is_ok() { let _ = back.send(()); });
+    let wake = each(500, |_| { let _ = there.send(()); let _ = answer.recv(); });
+    drop(there);
+    let _ = other.join();
+    say(&format!("costs: 20 million multiplications {:.0} ms; a system call {call:.1} us, a page mapped and unmapped {map:.0} us, a program started {fork:.0} us, a thread woken and back {wake:.0} us", work / 1000.));
+}
+
 fn main() {
     // What AOSP's first stage sets up (system/core/init/first_stage_init.cpp), in its order and with its permissions.
     unsafe { libc::umask(0); }
@@ -94,6 +122,7 @@ fn main() {
         let mut t: libc::timespec = std::mem::zeroed();
         libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut t);
         let env = c(&format!("FIRST_STAGE_STARTED_AT={}", t.tv_sec as i64 * 1_000_000_000 + t.tv_nsec as i64));
+        costs();
         say("the GSI's own init takes over");
         let (args, envs) = ([c"/system/bin/init".as_ptr(), c"selinux_setup".as_ptr(), std::ptr::null()], [env.as_ptr(), std::ptr::null()]);
         libc::execve(args[0], args.as_ptr(), envs.as_ptr());

@@ -42,6 +42,12 @@ fn processors(kernel: i32) -> [u64; 3] {
     t
 }
 
+/// How fast each processor goes now, in MHz: a phone holds them back when it is hot, or when it sees little work.
+fn clocks() -> String {
+    let mhz = |i: usize| std::fs::read_to_string(format!("/sys/devices/system/cpu/cpu{i}/cpufreq/scaling_cur_freq")).ok()?.trim().parse::<u32>().ok().map(|f| f / 1000);
+    (0..).map_while(mhz).map(|f| f.to_string()).collect::<Vec<_>>().join(" ")
+}
+
 /// A line for the time since the one before.
 pub struct Speed { kernel: i32, at: Instant, before: [u64; 3] }
 impl Speed {
@@ -55,8 +61,8 @@ impl Speed {
         (self.at, self.before) = (Instant::now(), now);
         let [draw, send, picture, window] = [&DRAW, &SEND, &PICTURE, &WINDOW].map(Count::take);
         let each = |(n, ms): (u64, f64)| ms / n.max(1) as f64;
-        Some(format!("speed: {:.1} pictures/s, drawing {} commands {:.0} ms, sending {:.0} ms, reading back {:.1} ms each, window {:.1}/s {:.1} ms each; CPU: app {app:.0}%, kernel {kernel:.0}%, programs {programs:.0}%",
-            picture.0 as f64 / s, draw.0, draw.1, send.1, each(picture), window.0 as f64 / s, each(window)))
+        Some(format!("speed: {:.1} pictures/s, drawing {} commands {:.0} ms, sending {:.0} ms, reading back {:.1} ms each, window {:.1}/s {:.1} ms each; CPU: app {app:.0}%, kernel {kernel:.0}%, programs {programs:.0}%; MHz: {}",
+            picture.0 as f64 / s, draw.0, draw.1, send.1, each(picture), window.0 as f64 / s, each(window), clocks()))
     }
 }
 
