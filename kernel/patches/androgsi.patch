@@ -151,7 +151,7 @@ index 96217b993..cc6ee3c70 100644
  		if (bpf_dump_raw_ok(file->f_cred)) {
  			uinsns = u64_to_user_ptr(info.jited_prog_insns);
 diff --git a/security/selinux/selinuxfs.c b/security/selinux/selinuxfs.c
-index c7d914769..d16b6b2db 100644
+index c7d914769..9dc9c40bc 100644
 --- a/security/selinux/selinuxfs.c
 +++ b/security/selinux/selinuxfs.c
 @@ -153,7 +153,13 @@ static ssize_t sel_write_enforce(struct file *file, const char __user *buf,
@@ -178,6 +178,18 @@ index c7d914769..d16b6b2db 100644
  
  	length = scnprintf(tmpbuf, TMPBUFLEN, "%d", handle_unknown);
  	return simple_read_from_buffer(buf, count, ppos, tmpbuf, length);
+@@ -765,7 +771,11 @@ static ssize_t selinux_transaction_write(struct file *file, const char __user *b
+ 	if (IS_ERR(data))
+ 		return PTR_ERR(data);
+ 
++	char asked[120];
++
++	strscpy(asked, data, sizeof(asked));
+ 	rv = write_op[ino](file, data, size);
++	pr_info("SELinux: %s/%d asked %lu '%s': %zd '%.60s'\n", current->comm, current->pid, ino, asked, rv, rv > 0 ? data : "");
+ 	if (rv > 0) {
+ 		simple_transaction_set(file, rv);
+ 		rv = size;
 diff --git a/security/selinux/ss/services.c b/security/selinux/ss/services.c
 index da77ad769..55ee6adba 100644
 --- a/security/selinux/ss/services.c
