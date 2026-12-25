@@ -75,7 +75,7 @@ service vendor.audio-hal /vendor/bin/hw/android.hardware.audio.service
     stdio_to_kmsg
 
 # The system's own log goes to the app, which keeps it for `Share the log`.
-service androgsi-log /system/bin/logcat -b main,system,crash -v tag -f /dev/ttyS1 SystemServiceRegistry:F cutils-trace:F ActivityThread:F libprocessgroup:F AssociatedDevice:F artd:I ArtService:I dex2oat64:I SystemServerTiming:D ${ro.boot.androgsi.log:-*:E}
+service androgsi-log /system/bin/logcat -b main,system,crash -v tag -f /dev/ttyS1 SystemServiceRegistry:F cutils-trace:F ActivityThread:F libprocessgroup:F AssociatedDevice:F artd:I ArtService:I VintfObject:W dex2oat64:I SystemServerTiming:D ${ro.boot.androgsi.log:-*:E}
     class core
     user root
     group root logd
