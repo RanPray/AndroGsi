@@ -153,11 +153,12 @@ fn run(os: &Path, name: &str, (w, h): (u32, u32), density: u32) -> io::Result<()
     #[cfg(target_os = "android")]
     crate::android::keep(&format!("{name} · AndroGsi"));
 
-    let mut speed = crate::speed::Speed::new(child.id() as i32);
+    let kernel = child.id() as i32;
+    let mut speed = crate::speed::Speed::new(kernel);
     std::thread::spawn(move || {
         // A phone can stop an app behind others, and the whole system with it. The log says so, or it looks like a fault of the system.
         let mut last = std::time::Instant::now();
-        while state() == State::On {
+        while *GROUP.lock().unwrap() == Some(kernel) {
             std::thread::sleep(std::time::Duration::from_secs(1));
             if last.elapsed().as_secs() >= 5 { say(format!("androgsi: the phone paused AndroGsi for {} s", last.elapsed().as_secs())); }
             last = std::time::Instant::now();

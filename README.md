@@ -6,16 +6,22 @@ It is the sibling of Androi, which does the same with iOS, and of AndroPC, which
 
 ## Status
 
-**In development. No ROM has been started on a phone yet.** What is tested is tested on an ARM64 computer, with the app's own code, kernel and vendor side.
+**In development.** One phone was tried so far: LineageOS 24 reached its home screen on a POCO F7 (Snapdragon 8s Gen 4, Android 16), drawn by its Adreno 825. No other chip was tried. The rest is tested on an ARM64 computer without a GPU, with the app's own code, kernel and vendor side.
 
 | Part | State |
 |---|---|
-| Import of a zip, with a checksum and a comparison of every byte | Works on a computer |
-| Start of a GSI | Being tested |
-| Screens, sheets, settings (English and Indonesian) | Work on a computer |
-| The ROM's OpenGL on the phone's GPU | Being built. The sheet of the start names what the ROM draws with |
-| Install an APK into the ROM | Being tested |
+| Import of a zip, with a checksum and a comparison of every byte | Works on the phone |
+| Screens, sheets, settings (English and Indonesian), Share the log | Work on the phone |
+| The ROM's OpenGL on the phone's GPU | Works on the phone. The sheet of the start names what the ROM draws with |
+| Install an APK into the ROM | Works on a computer |
 | Sound, camera, Bluetooth, phone calls, 32-bit apps | Not there |
+
+| GSI | How far it starts |
+|---|---|
+| LineageOS 24 (Android 17) | Home screen, on the phone |
+| crDroid 13, Infinity X 4 (Android 17) | Home screen, on a computer |
+| AxisGSI Pixel (Android 17) | Boot animation, then the system server ends |
+| OneUI 7 (Android 15), Evolution X 11 (Android 16) | The key store ends |
 
 ## What a zip has to hold
 

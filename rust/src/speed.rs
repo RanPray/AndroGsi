@@ -22,12 +22,12 @@ pub static PICTURE: Count = Count::new();
 /// The app's own part: pictures handed to its window.
 pub static WINDOW: Count = Count::new();
 
-/// Processor time so far, in ticks: the group, id and time of a line of /proc/*/stat, with that of its ended children.
+/// Processor time so far, in ticks: the parent, id and time of a line of /proc/*/stat, with that of its ended children.
 fn ticks(stat: &str) -> Option<(i32, i32, u64)> {
     // The name between the brackets may hold anything.
     let id = stat.split(' ').next()?.parse().ok()?;
     let f: Vec<&str> = stat.rsplit_once(')')?.1.split_whitespace().collect();
-    Some((f.get(2)?.parse().ok()?, id, f.get(11..15)?.iter().filter_map(|v| v.parse::<u64>().ok()).sum()))
+    Some((f.get(1)?.parse().ok()?, id, f.get(11..15)?.iter().filter_map(|v| v.parse::<u64>().ok()).sum()))
 }
 
 /// The app, the ROM's kernel, and the ROM's programs.
@@ -36,8 +36,8 @@ fn processors(kernel: i32) -> [u64; 3] {
     let me = std::process::id() as i32;
     for e in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
         if !e.file_name().as_encoded_bytes()[0].is_ascii_digit() { continue; }
-        let Some((group, id, n)) = std::fs::read_to_string(e.path().join("stat")).ok().and_then(|s| ticks(&s)) else { continue };
-        if id == me { t[0] += n } else if id == kernel { t[1] += n } else if group == kernel { t[2] += n }
+        let Some((parent, id, n)) = std::fs::read_to_string(e.path().join("stat")).ok().and_then(|s| ticks(&s)) else { continue };
+        if id == me { t[0] += n } else if id == kernel { t[1] += n } else if parent == kernel { t[2] += n }
     }
     t
 }
@@ -64,7 +64,7 @@ impl Speed {
 mod tests {
     #[test]
     fn a_line_of_proc() {
-        assert_eq!(super::ticks("12 (a) b c) S 1 7 7 0 -1 0 0 0 0 0 10 20 3 4 20 0 5"), Some((7, 12, 37)));
+        assert_eq!(super::ticks("12 (a) b c) S 1 7 7 0 -1 0 0 0 0 0 10 20 3 4 20 0 5"), Some((1, 12, 37)));
         assert!(super::processors(-1)[0] < u64::MAX);
     }
 }
