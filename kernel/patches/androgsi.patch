@@ -155,6 +155,30 @@ index 375726e05..4a3f76561 100644
  		.version	= UTS_VERSION,
  		.machine	= UTS_MACHINE,
  		.domainname	= UTS_DOMAINNAME,
+diff --git a/kernel/bpf/fixups.c b/kernel/bpf/fixups.c
+index d6f83521f..9ae9956b5 100644
+--- a/kernel/bpf/fixups.c
++++ b/kernel/bpf/fixups.c
+@@ -1476,11 +1476,15 @@ int bpf_fixup_call_args(struct bpf_verifier_env *env)
+ 	}
+ 	for (i = 0; i < prog->len; i++, insn++) {
+ 		if (bpf_pseudo_func(insn)) {
+-			/* When JIT fails the progs with callback calls
+-			 * have to be rejected, since interpreter doesn't support them yet.
++			/* The interpreter cannot call back. Android's network loader
++			 * takes a program that is refused for the end of the start, so
++			 * it is taken, and says -1: go on as if it were not there. Of
++			 * Android's own only the one that marks packets for the
++			 * router (DSCP) has callbacks.
+ 			 */
+-			verbose(env, "callbacks are not allowed in non-JITed programs\n");
+-			return -EINVAL;
++			prog->insnsi[0] = BPF_MOV64_IMM(BPF_REG_0, -1);
++			prog->insnsi[1] = BPF_EXIT_INSN();
++			continue;
+ 		}
+ 
+ 		if (!bpf_pseudo_call(insn))
 diff --git a/kernel/bpf/syscall.c b/kernel/bpf/syscall.c
 index 96217b993..cc6ee3c70 100644
 --- a/kernel/bpf/syscall.c
