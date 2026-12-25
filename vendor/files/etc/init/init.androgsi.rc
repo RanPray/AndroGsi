@@ -85,6 +85,7 @@ service androgsi-agent /vendor/bin/androgsi-agent
 # How far the start has come, for the app (machine.rs).
 on post-fs-data
     write /dev/kmsg "<2>androgsi: stage data"
+    start androgsi-log
 
 on property:init.svc.zygote=running
     write /dev/kmsg "<2>androgsi: stage zygote"

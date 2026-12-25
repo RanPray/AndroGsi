@@ -155,6 +155,37 @@ index 375726e05..4a3f76561 100644
  		.version	= UTS_VERSION,
  		.machine	= UTS_MACHINE,
  		.domainname	= UTS_DOMAINNAME,
+diff --git a/kernel/bpf/btf.c b/kernel/bpf/btf.c
+index d870bc5e5..282164151 100644
+--- a/kernel/bpf/btf.c
++++ b/kernel/bpf/btf.c
+@@ -6137,6 +6137,13 @@ static u8 bpf_ctx_convert_map[] = {
+ #undef BPF_PROG_TYPE
+ 	0, /* avoid empty array */
+ };
++/* What a program type calls its context, for a kernel without its own BTF. */
++static const char * const bpf_ctx_names[] = {
++#define BPF_PROG_TYPE(_id, _name, prog_ctx_type, kern_ctx_type) \
++	[_id] = #prog_ctx_type,
++#include <linux/bpf_types.h>
++#undef BPF_PROG_TYPE
++};
+ #undef BPF_MAP_TYPE
+ #undef BPF_LINK_TYPE
+ 
+@@ -6220,6 +6227,12 @@ bool btf_is_prog_ctx_type(struct bpf_verifier_log *log, const struct btf *btf,
+ 		return false;
+ 	}
+ 
++	if (!bpf_ctx_convert.t) {
++		ctx_tname = prog_type < ARRAY_SIZE(bpf_ctx_names) ? bpf_ctx_names[prog_type] : NULL;
++		if (!ctx_tname || strncmp(ctx_tname, "struct ", 7))
++			return false;
++		return !strcmp(ctx_tname + 7, tname) || btf_is_projection_of(ctx_tname + 7, tname);
++	}
+ 	ctx_type = find_canonical_prog_ctx_type(prog_type);
+ 	if (!ctx_type) {
+ 		bpf_log(log, "btf_vmlinux is malformed\n");
 diff --git a/kernel/bpf/fixups.c b/kernel/bpf/fixups.c
 index d6f83521f..9ae9956b5 100644
 --- a/kernel/bpf/fixups.c
