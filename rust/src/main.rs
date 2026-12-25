@@ -33,6 +33,11 @@ fn boot(seconds: u64, out: &std::path::Path) {
     std::fs::create_dir_all(out).unwrap();
     let all = system::installed();
     let os = all.first().unwrap_or_else(|| fail("no ROM is imported"));
+    // Stopped at once and started again, in one process: what the first start holds, the second must get.
+    machine::start(&os.path(), &os.name, (720, 1600), 320).unwrap_or_else(|e| fail(&e));
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    machine::stop();
+    while machine::state() == machine::State::On { std::thread::sleep(std::time::Duration::from_millis(20)); }
     machine::start(&os.path(), &os.name, (720, 1600), 320).unwrap_or_else(|e| fail(&e));
     // Orders from the standard input, for a test: `tap 360 800`, `swipe 360 1500 360 300`, `key 28`, `apk file`, `ready` (until
     // APKs are taken), `wait 5` (seconds), `end`.

@@ -6,6 +6,9 @@ use std::collections::HashMap;
 use std::io;
 use std::sync::Mutex;
 
+/// Whether the card that started last draws with the phone's GPU.
+pub static ACCELERATED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 #[derive(Default)]
 pub struct Screen {
     pub w: u32,
@@ -250,7 +253,7 @@ fn gather(m: &Memory, pieces: &[(u64, u32)], mut at: u64, mut out: &mut [u8]) ->
 }
 
 impl Device for Gpu {
-    fn start(&mut self) { if self.gpu { self.virgl = Virgl::start(); } }
+    fn start(&mut self) { if self.gpu { self.virgl = Virgl::start(); } ACCELERATED.store(self.virgl.is_some(), std::sync::atomic::Ordering::SeqCst); }
     fn queues(&self) -> usize { 2 }
     fn features(&self) -> u64 { self.virgl.is_some() as u64 }
     fn config(&self) -> Vec<u8> { [0u32, 0, 1, if self.virgl.is_some() { 2 } else { 0 }, 0].iter().flat_map(|v| v.to_le_bytes()).collect() }

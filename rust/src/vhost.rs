@@ -113,12 +113,15 @@ pub fn serve(path: &Path, dev: Box<dyn Device>) -> io::Result<()> {
     let _ = std::fs::remove_file(path);
     let l = UnixListener::bind(path)?;
     let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let (ready, started) = std::sync::mpsc::channel();
     std::thread::Builder::new().name(name.clone()).spawn(move || {
-        let Ok((s, _)) = l.accept() else { return };
         let mut dev = dev;
         dev.start();
+        let _ = ready.send(());
+        let Ok((s, _)) = l.accept() else { return };
         if let Err(e) = session(s, dev) { log::info!("{name}: {e}"); }
     })?;
+    let _ = started.recv();
     Ok(())
 }
 

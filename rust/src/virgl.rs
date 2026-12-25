@@ -2,6 +2,7 @@
 //! on the phone's own OpenGL ES. The library is looked for when a system starts; without it androgpu only shows pictures.
 //! It has one state for the whole process and keeps to one thread, so everything here is called from androgpu's.
 use std::cell::Cell;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::ffi::{c_char, c_int, c_void, CString};
 
 #[repr(C)]
@@ -53,6 +54,7 @@ api! { EglApi, "":
     eglDestroyContext(*mut c_void, *mut c_void) -> u32;
     eglGetCurrentContext() -> *mut c_void;
     eglMakeCurrent(*mut c_void, *mut c_void, *mut c_void, *mut c_void) -> u32;
+    eglReleaseThread() -> u32;
 }
 
 /// OpenGL ES without a window. The phone's own; a library with Android's names can take its place.
@@ -105,11 +107,13 @@ api! { Api, "virgl_renderer_":
     transfer_read_iov(u32, u32, u32, u32, u32, *mut [u32; 6], u64, *mut Iov, c_int) -> c_int;
     submit_cmd(*mut c_void, c_int, c_int) -> c_int;
     force_ctx_0();
-    reset();
+    cleanup(*mut c_void);
 }
 
 /// `drawn`: 0 before the system's first commands, then one more for each picture shown.
 pub struct Virgl { api: Api, calls: Box<Callbacks>, drawn: Cell<u32> }
+/// The library is in use. The system before this one lets go of it on its own thread, a moment after its end.
+static TAKEN: AtomicBool = AtomicBool::new(false);
 
 fn library() -> String {
     #[cfg(target_os = "android")]
@@ -137,6 +141,13 @@ pub fn usable() -> bool {
     true
 }
 
+impl Drop for Virgl {
+    fn drop(&mut self) {
+        unsafe { (self.api.cleanup)(std::ptr::null_mut()); if let Some(e) = EGL.get() { (e.api.eglReleaseThread)(); } }
+        TAKEN.store(false, SeqCst);
+    }
+}
+
 impl Virgl {
     /// On the thread that will make every other call, after `usable` said yes.
     pub fn start() -> Option<Virgl> {
@@ -147,11 +158,15 @@ impl Virgl {
             type Log = unsafe extern "C" fn(unsafe extern "C" fn(c_int, *const c_char, *mut c_void), *mut c_void, *mut c_void);
             let log = libc::dlsym(lib, c"virgl_set_log_callback".as_ptr());
             if !log.is_null() { std::mem::transmute::<*mut c_void, Log>(log)(say, std::ptr::null_mut(), std::ptr::null_mut()); }
+            let began = std::time::Instant::now();
+            while TAKEN.swap(true, SeqCst) {
+                if began.elapsed().as_secs() >= 5 { log::error!("virgl: the ROM before this one still holds the GPU"); return None; }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            // From here on its end gives the library back.
             let mut v = Virgl { api, calls: Box::new(Callbacks { version: 1, write_fence: fence, create, destroy, current, rest: [std::ptr::null_mut(); 4] }), drawn: Cell::new(0) };
             let r = (v.api.init)((&raw mut *v.calls).cast(), 0, &mut *v.calls);
             if r != 0 { log::error!("virgl: cannot start: {r}"); return None; }
-            // A system that ran before in this process may have left things.
-            (v.api.reset)();
             log::info!("virgl: the system's OpenGL runs on the phone's GPU");
             Some(v)
         }
@@ -199,5 +214,17 @@ impl Virgl {
     pub fn shown(&self) {
         let n = self.drawn.get();
         if (1..=60).contains(&n) { self.drawn.set(n + 1); if n == 60 { let _ = std::fs::remove_file(trying()); } }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// One system after another in one process, each on a thread of its own. Needs the library, and an OpenGL ES.
+    #[test]
+    fn again() {
+        if !super::usable() { eprintln!("no virglrenderer here"); return; }
+        for _ in 0..3 {
+            std::thread::spawn(|| { let v = super::Virgl::start().unwrap(); assert!(v.context(1, true) && v.create([1, 2, 67, 2, 64, 64, 1, 1, 0, 0, 1])); }).join().unwrap();
+        }
     }
 }

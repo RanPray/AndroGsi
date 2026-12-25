@@ -107,8 +107,9 @@ fn run(os: &Path, name: &str, (w, h): (u32, u32), density: u32) -> io::Result<()
     disks(os, &programs)?;
 
     // Relative names: the path of a Unix socket has room for 107 letters, and Android's folders are deep.
-    let gpu = crate::virgl::usable();
-    vhost::serve(&dir.join("gpu"), Box::new(androgpu::Gpu::new(w, h, gpu)))?;
+    vhost::serve(&dir.join("gpu"), Box::new(androgpu::Gpu::new(w, h, crate::virgl::usable())))?;
+    // Known before the ROM is told which driver to use: with the wrong one it shows nothing at all.
+    let gpu = androgpu::ACCELERATED.load(std::sync::atomic::Ordering::SeqCst);
     vhost::serve(&dir.join("touch"), Box::new(input::Input::new(input::Kind::Touch, (w, h))?))?;
     vhost::serve(&dir.join("keyboard"), Box::new(input::Input::new(input::Kind::Keyboard, (w, h))?))?;
     vhost::serve(&dir.join("net"), Box::new(andronet::Card::new()?))?;
@@ -162,6 +163,8 @@ fn run(os: &Path, name: &str, (w, h): (u32, u32), density: u32) -> io::Result<()
         // The programs of the system are processes of their own.
         kill();
         *GROUP.lock().unwrap() = None;
+        // A device that the kernel never came to still waits for it.
+        for f in ["gpu", "touch", "keyboard", "net"] { let _ = std::os::unix::net::UnixStream::connect(dir.join(f)); }
         crate::apk::forget();
         say(format!("androgsi: the kernel ended, {}", how.map_or_else(|e| e.to_string(), |s| s.to_string())));
         let why = fault(&CONSOLE.lock().unwrap());
