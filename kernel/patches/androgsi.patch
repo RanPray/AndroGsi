@@ -31,6 +31,31 @@ index b9efdab28..1589c0f87 100644
  # Defined, not selected: these are per-architecture symbols with no central
  # definition, exactly as arch/x86/um/Kconfig defines GENERIC_HWEIGHT.
  config GENERIC_HWEIGHT
+diff --git a/arch/arm64/um/os-Linux/mcontext.c b/arch/arm64/um/os-Linux/mcontext.c
+index adc1a9cd8..0b0cc05c4 100644
+--- a/arch/arm64/um/os-Linux/mcontext.c
++++ b/arch/arm64/um/os-Linux/mcontext.c
+@@ -211,3 +211,20 @@ int set_stub_state(struct uml_pt_regs *regs, struct stub_data *data,
+ 
+ 	return 0;
+ }
++
++/*
++ * Makes the signal frame in `data` that of the stub's thread `n`, and says
++ * where the stack pointer has to be to return from it. It returns to where
++ * nothing is mapped, and so to the kernel.
++ */
++unsigned long move_stub_frame(struct stub_data *data, int n)
++{
++	unsigned long to = STUB_DATA + n * sizeof(*data);
++	mcontext_t *mcontext = (void *)&data->sigstack[data->mctx_offset];
++	ucontext_t *uc = (void *)mcontext - offsetof(ucontext_t, uc_mcontext);
++
++	uc->uc_stack.ss_sp = (void *)to;
++	mcontext->pc = 0;
++
++	return to + offsetof(struct stub_data, sigstack) + data->si_offset;
++}
 diff --git a/arch/arm64/um/shared/sysdep/faultinfo.h b/arch/arm64/um/shared/sysdep/faultinfo.h
 index 21522b461..7b1e935a4 100644
 --- a/arch/arm64/um/shared/sysdep/faultinfo.h
@@ -56,6 +81,72 @@ index 6388514ef..ff61204fd 100644
  			(UM_ESR_EC(__esr) == UM_ESR_EC_DABT_LOW ||	\
  			 UM_ESR_EC(__esr) == UM_ESR_EC_DABT_CUR);	\
  	} while (0)
+diff --git a/arch/arm64/um/shared/sysdep/stub.h b/arch/arm64/um/shared/sysdep/stub.h
+index 9981ae6e1..7cd3df3a9 100644
+--- a/arch/arm64/um/shared/sysdep/stub.h
++++ b/arch/arm64/um/shared/sysdep/stub.h
+@@ -246,9 +246,9 @@ static __always_inline unsigned long stub_cycles_per_us(void)
+ }
+ 
+ /*
+- * The stub's data page immediately follows its code page. "adr" gives a
+- * PC-relative address in a single instruction, so this is one instruction
+- * cheaper than x86's "lea 0(%rip)".
++ * The stub's data follows its code page: one struct stub_data for each thread
++ * of the stub. Code of the stub runs on the signal stack in its thread's own,
++ * so the stack pointer says which.
+  *
+  * The masks are register operands, not immediates: UM_KERN_PAGE_SIZE is not a
+  * compile-time constant this code may assume, and a 16K or 64K page host must
+@@ -256,17 +256,45 @@ static __always_inline unsigned long stub_cycles_per_us(void)
+  */
+ static __always_inline void *get_stub_data(void)
+ {
+-	unsigned long ret;
++	unsigned long first, sp;
+ 
+ 	__asm__ volatile (
+ 		"adr %0, .\n"
+ 		"and %0, %0, %1\n"
+ 		"add %0, %0, %2\n"
+-		: "=&r" (ret)
++		: "=&r" (first)
+ 		: "r" (~(unsigned long)(UM_KERN_PAGE_SIZE - 1)),
+ 		  "r" ((unsigned long)UM_KERN_PAGE_SIZE));
++	__asm__ volatile ("mov %0, sp" : "=r" (sp));
+ 
+-	return (void *)ret;
++	return (void *)(first + ((sp - first) &
++				 ~(STUB_DATA_PAGES * UM_KERN_PAGE_SIZE - 1UL)));
++}
++
++/*
++ * A new thread, whose first and only act is to return from a signal: `frame`
++ * is a signal frame made for it, with its registers and its signal stack.
++ */
++static __always_inline long stub_clone(unsigned long flags, unsigned long frame)
++{
++	register long x8 __asm__("x8") = __NR_clone;
++	register long x0 __asm__("x0") = flags;
++	register long x1 __asm__("x1") = frame;
++	register long x2 __asm__("x2") = 0;
++	register long x3 __asm__("x3") = 0;
++	register long x4 __asm__("x4") = 0;
++
++	__asm__ volatile (
++		"svc #0\n"
++		"cbnz x0, 1f\n"
++		"mov x8, %6\n"
++		"svc #0\n"
++		"1:\n"
++		: "+r" (x0), "+r" (x8)
++		: "r" (x1), "r" (x2), "r" (x3), "r" (x4), "i" (__NR_rt_sigreturn)
++		: "memory", "cc");
++
++	return x0;
+ }
+ 
+ /*
 diff --git a/arch/um/drivers/stdio_console.c b/arch/um/drivers/stdio_console.c
 index 1c239737d..16f358916 100644
 --- a/arch/um/drivers/stdio_console.c
@@ -126,6 +217,76 @@ index 000000000..b93fe5e28
 +}
 +
 +#endif
+diff --git a/arch/um/include/asm/mmu.h b/arch/um/include/asm/mmu.h
+index e88b8155b..7227ca1b5 100644
+--- a/arch/um/include/asm/mmu.h
++++ b/arch/um/include/asm/mmu.h
+@@ -12,8 +12,21 @@
+ #include <mm_id.h>
+ 
+ typedef struct mm_context {
++	/* The stub process itself; `more` are its other threads. */
+ 	struct mm_id id;
+-	struct mutex turnstile;
++	struct mm_id *more;
++	/*
++	 * How many there are. With more than one, the last does not run the
++	 * program: it unmaps memory while the others do.
++	 */
++	int stubs;
++	/* Those that run the program, or are about to: a bit for each. */
++	unsigned long busy;
++	spinlock_t stub_wait_lock;
++	struct list_head stub_wait;
++	struct mutex stub_mutex;	/* for adding one */
++	/* The one that was given work last. Under sync_tlb_lock. */
++	struct mm_id *queued;
+ 
+ 	struct list_head list;
+ 
+@@ -38,7 +51,10 @@ typedef struct mm_context {
+ 
+ #define INIT_MM_CONTEXT(mm)						\
+ 	.context = {							\
+-		.turnstile = __MUTEX_INITIALIZER(mm.context.turnstile),	\
++		.stubs = 1,						\
++		.stub_wait_lock = __SPIN_LOCK_INITIALIZER(mm.context.stub_wait_lock), \
++		.stub_wait = LIST_HEAD_INIT(mm.context.stub_wait),	\
++		.stub_mutex = __MUTEX_INITIALIZER(mm.context.stub_mutex), \
+ 		.sync_tlb_lock = __SPIN_LOCK_INITIALIZER(mm.context.sync_tlb_lock), \
+ 	}
+ 
+diff --git a/arch/um/include/asm/mmu_context.h b/arch/um/include/asm/mmu_context.h
+index c727e56ba..4f02083ae 100644
+--- a/arch/um/include/asm/mmu_context.h
++++ b/arch/um/include/asm/mmu_context.h
+@@ -24,6 +24,11 @@ extern int init_new_context(struct task_struct *task, struct mm_struct *mm);
+ #define destroy_context destroy_context
+ extern void destroy_context(struct mm_struct *mm);
+ 
++extern struct mm_id *spare_stub(struct mm_context *ctx);
++extern void drain_stubs(struct mm_context *ctx, struct mm_id *mine);
++extern void grow_stubs(int threads);
++extern void alarm_stub(void);
++
+ #include <asm-generic/mmu_context.h>
+ 
+ #endif
+diff --git a/arch/um/include/asm/pgtable.h b/arch/um/include/asm/pgtable.h
+index 88ea84343..39148c5ce 100644
+--- a/arch/um/include/asm/pgtable.h
++++ b/arch/um/include/asm/pgtable.h
+@@ -230,6 +230,10 @@ static inline void um_tlb_mark_sync(struct mm_struct *mm, unsigned long start,
+ 	}
+ }
+ 
++/* Nothing was taken away: the next fault or system call is soon enough. */
++#define flush_tlb_fix_spurious_fault(vma, address, ptep)		\
++	um_tlb_mark_sync((vma)->vm_mm, address, (address) + PAGE_SIZE)
++
+ #define set_ptes set_ptes
+ static inline void set_ptes(struct mm_struct *mm, unsigned long addr,
+ 			    pte_t *ptep, pte_t pte, int nr)
 diff --git a/arch/um/include/asm/processor-generic.h b/arch/um/include/asm/processor-generic.h
 index ee8e398f7..554509642 100644
 --- a/arch/um/include/asm/processor-generic.h
@@ -140,25 +301,110 @@ index ee8e398f7..554509642 100644
  
  extern void start_thread(struct pt_regs *regs, unsigned long entry, 
  			 unsigned long stack);
+diff --git a/arch/um/include/asm/tlbflush.h b/arch/um/include/asm/tlbflush.h
+index 13a300994..87f51bc14 100644
+--- a/arch/um/include/asm/tlbflush.h
++++ b/arch/um/include/asm/tlbflush.h
+@@ -30,7 +30,14 @@
+  *  - flush_tlb_kernel_range(start, end) flushes a range of kernel pages
+  */
+ 
+-extern int um_tlb_sync(struct mm_struct *mm);
++struct mm_id;
++extern int um_tlb_sync_with(struct mm_struct *mm, struct mm_id *stub);
++extern void um_tlb_revoke(struct mm_struct *mm);
++
++static inline int um_tlb_sync(struct mm_struct *mm)
++{
++	return um_tlb_sync_with(mm, NULL);
++}
+ 
+ extern void flush_tlb_all(void);
+ extern void flush_tlb_mm(struct mm_struct *mm);
+@@ -39,12 +46,14 @@ static inline void flush_tlb_page(struct vm_area_struct *vma,
+ 				  unsigned long address)
+ {
+ 	um_tlb_mark_sync(vma->vm_mm, address, address + PAGE_SIZE);
++	um_tlb_revoke(vma->vm_mm);
+ }
+ 
+ static inline void flush_tlb_range(struct vm_area_struct *vma,
+ 				   unsigned long start, unsigned long end)
+ {
+ 	um_tlb_mark_sync(vma->vm_mm, start, end);
++	um_tlb_revoke(vma->vm_mm);
+ }
+ 
+ static inline void flush_tlb_kernel_range(unsigned long start,
 diff --git a/arch/um/include/shared/as-layout.h b/arch/um/include/shared/as-layout.h
-index fcc3c3391..ec5c46d91 100644
+index fcc3c3391..85130c591 100644
 --- a/arch/um/include/shared/as-layout.h
 +++ b/arch/um/include/shared/as-layout.h
-@@ -48,7 +48,8 @@
+@@ -48,12 +48,25 @@
   * papered over: check_stub_sigstack() compares the two at boot and refuses
   * SECCOMP mode with a message naming both numbers.
   */
 -#if defined(__aarch64__) && UM_KERN_PAGE_SIZE < 16384
-+/* x86: 4 KiB does not hold the frame of a CPU with AVX-512 and AMX. */
-+#if UM_KERN_PAGE_SIZE < 16384
++#if defined(__x86_64__)
++/* The frame of a CPU with AVX-512 and AMX takes three. */
++#define STUB_DATA_PAGES 8
++#elif UM_KERN_PAGE_SIZE < 16384
  #define STUB_DATA_PAGES 4
  #else
  #define STUB_DATA_PAGES 2
+ #endif
+-#define STUB_SIZE ((1 + STUB_DATA_PAGES) * UM_KERN_PAGE_SIZE)
++/*
++ * How many threads the stub process of one address space can have, each with
++ * stub data of its own: one for every CPU that runs the program, and one more
++ * that unmaps memory while they run. 32-bit x86 keeps its one.
++ */
++#ifdef __i386__
++#define STUB_MAX 1
++#else
++#define STUB_MAX 9
++#endif
++#define STUB_SIZE ((1 + STUB_MAX * STUB_DATA_PAGES) * UM_KERN_PAGE_SIZE)
+ #define STUB_END (STUB_START + STUB_SIZE)
+ 
+ #ifndef __ASSEMBLER__
+diff --git a/arch/um/include/shared/os.h b/arch/um/include/shared/os.h
+index 24b56cde2..0144510ab 100644
+--- a/arch/um/include/shared/os.h
++++ b/arch/um/include/shared/os.h
+@@ -196,7 +196,7 @@ extern void report_enomem(void);
+ 
+ /* process.c */
+ pid_t os_reap_child(void);
+-extern void os_alarm_process(int pid);
++extern void os_alarm_process(int pid, int tid);
+ extern void os_kill_process(int pid, int reap_child);
+ extern void os_kill_ptraced_process(int pid, int reap_child);
+ 
+@@ -280,6 +280,10 @@ extern long long os_nsecs(void);
+ /* skas/mem.c */
+ int syscall_stub_flush(struct mm_id *mm_idp);
+ struct stub_syscall *syscall_stub_alloc(struct mm_id *mm_idp);
++void wait_stub_done_seccomp(struct mm_id *mm_idp, int running, int wait_sigsys);
++/* Makes the signal frame in `data` that of the stub's thread `n`, for STUB_SYSCALL_CLONE. */
++struct stub_data;
++unsigned long move_stub_frame(struct stub_data *data, int n);
+ void syscall_stub_dump_error(struct mm_id *mm_idp);
+ int syscall_stub_free_slots(struct mm_id *mm_idp);
+ 
 diff --git a/arch/um/include/shared/skas/mm_id.h b/arch/um/include/shared/skas/mm_id.h
-index 49d3b8b54..10b43dde1 100644
+index 49d3b8b54..a82356f2d 100644
 --- a/arch/um/include/shared/skas/mm_id.h
 +++ b/arch/um/include/shared/skas/mm_id.h
-@@ -18,6 +18,8 @@ struct mm_id {
+@@ -11,6 +11,7 @@
+ #define STUB_MAX_FDS 4
+ 
+ struct mm_id {
++	/* Of the stub process, or of one of its other threads. */
+ 	int pid;
+ 	unsigned long stack;
+ 	int syscall_data_len;
+@@ -18,6 +19,8 @@ struct mm_id {
  	/* Only used with SECCOMP mode */
  	int sock;
  	int syscall_fd_num;
@@ -167,6 +413,56 @@ index 49d3b8b54..10b43dde1 100644
  	int syscall_fd_map[STUB_MAX_FDS];
  };
  
+@@ -34,9 +37,11 @@ struct mm_id {
+ #define __releases(x)
+ #endif
+ 
+-struct mutex *__get_turnstile(struct mm_id *mm_id);
+-void enter_turnstile(struct mm_id *mm_id) __acquires(__get_turnstile(mm_id));
+-void exit_turnstile(struct mm_id *mm_id) __releases(__get_turnstile(mm_id));
++/* A stub of the current program for this CPU, until exit_stub(). */
++struct mm_id *enter_stub(void);
++void exit_stub(struct mm_id *mm_id);
++/* Whether that is one of the current program's. */
++int is_current_stub(struct mm_id *mm_id);
+ 
+ void notify_mm_kill(int pid);
+ 
+diff --git a/arch/um/include/shared/skas/skas.h b/arch/um/include/shared/skas/skas.h
+index 5f69d0cec..36f6fae3c 100644
+--- a/arch/um/include/shared/skas/skas.h
++++ b/arch/um/include/shared/skas/skas.h
+@@ -22,8 +22,7 @@ extern int have_stub_cycles;
+ extern void new_thread_handler(void);
+ extern void handle_syscall(struct uml_pt_regs *regs);
+ extern unsigned long current_stub_stack(void);
+-extern struct mm_id *current_mm_id(void);
+-extern void current_mm_sync(void);
++extern void current_mm_sync(struct mm_id *stub);
+ void initial_jmpbuf_lock(void);
+ void initial_jmpbuf_unlock(void);
+ 
+diff --git a/arch/um/include/shared/skas/stub-data.h b/arch/um/include/shared/skas/stub-data.h
+index a295eeaec..ef530bad2 100644
+--- a/arch/um/include/shared/skas/stub-data.h
++++ b/arch/um/include/shared/skas/stub-data.h
+@@ -99,6 +99,7 @@ enum stub_syscall_type {
+ 	STUB_SYSCALL_UNSET = 0,
+ 	STUB_SYSCALL_MMAP,
+ 	STUB_SYSCALL_MUNMAP,
++	STUB_SYSCALL_CLONE,
+ };
+ 
+ struct stub_syscall {
+@@ -142,6 +143,8 @@ struct stub_data {
+ 
+ 	/* data shared with signal handler (only used in seccomp mode) */
+ 	short restart_wait;
++	/* What STUB_SYSCALL_CLONE returned: a thread ID, or an error. */
++	int clone_tid;
+ 	int signal;
+ 	unsigned short si_offset;
+ 	unsigned short mctx_offset;
 diff --git a/arch/um/include/shared/smp.h b/arch/um/include/shared/smp.h
 index dbd96fe68..1eadfbdbd 100644
 --- a/arch/um/include/shared/smp.h
@@ -191,8 +487,22 @@ index dbd96fe68..1eadfbdbd 100644
  static inline void um_ncpus_init(void) { }
  static inline void um_ncpus_force_up(void) { }
  
+diff --git a/arch/um/kernel/process.c b/arch/um/kernel/process.c
+index 63b38a3f7..136ed0651 100644
+--- a/arch/um/kernel/process.c
++++ b/arch/um/kernel/process.c
+@@ -170,6 +170,9 @@ int copy_thread(struct task_struct * p, const struct kernel_clone_args *args)
+ 		handler = new_thread_handler;
+ 	}
+ 
++	if (!args->fn && (clone_flags & CLONE_THREAD))
++		grow_stubs(get_nr_threads(current) + 1);
++
+ 	new_thread(task_stack_page(p), &p->thread.switch_buf, handler);
+ 
+ 	if (!args->fn) {
 diff --git a/arch/um/kernel/skas/Makefile b/arch/um/kernel/skas/Makefile
-index df602bfee..a7b14acd3 100644
+index df602bfee..762c71d72 100644
 --- a/arch/um/kernel/skas/Makefile
 +++ b/arch/um/kernel/skas/Makefile
 @@ -39,7 +39,7 @@ quiet_cmd_stub_exe = STUB_EXE $@
@@ -204,19 +514,537 @@ index df602bfee..a7b14acd3 100644
  
  targets += stub_exe.dbg stub_exe $(stub_exe_objs-y)
  
+@@ -49,8 +49,8 @@ targets += stub_exe.dbg stub_exe $(stub_exe_objs-y)
+ # GCC hardened also auto-enables -fpic, but we need %ebx so it can't work ->
+ # disable it
+ 
+-CFLAGS_stub.o := $(CFLAGS_NO_HARDENING)
+-CFLAGS_stub_exe.o := $(CFLAGS_NO_HARDENING)
++CFLAGS_stub.o := $(CFLAGS_NO_HARDENING) -fomit-frame-pointer
++CFLAGS_stub_exe.o := $(CFLAGS_NO_HARDENING) -fomit-frame-pointer
+ 
+ # Clang will call memset() from __builtin_alloca() when stack variable
+ # initialization is enabled, which is used in stub_exe.c.
+diff --git a/arch/um/kernel/skas/mmu.c b/arch/um/kernel/skas/mmu.c
+index 2ef58ee9b..e618840ea 100644
+--- a/arch/um/kernel/skas/mmu.c
++++ b/arch/um/kernel/skas/mmu.c
+@@ -5,6 +5,8 @@
+  */
+ 
+ #include <linux/mm.h>
++#include <linux/delay.h>
++#include <linux/init.h>
+ #include <linux/sched/signal.h>
+ #include <linux/slab.h>
+ 
+@@ -12,32 +14,310 @@
+ #include <asm/pgalloc.h>
+ #include <asm/sections.h>
+ #include <asm/mmu_context.h>
++#include <asm/tlbflush.h>
+ #include <as-layout.h>
+ #include <os.h>
+ #include <skas.h>
++#include <mem_user.h>
++#include <mem.h>
++#include <kern_util.h>
+ #include <stub-data.h>
+ 
+ /* Ensure the stub_data struct covers the allocated area */
+ static_assert(sizeof(struct stub_data) == STUB_DATA_PAGES * UM_KERN_PAGE_SIZE);
++/* `busy` has a bit for each. */
++static_assert(STUB_MAX <= BITS_PER_LONG);
+ 
+ static spinlock_t mm_list_lock;
+ static struct list_head mm_list;
+ 
+-struct mutex *__get_turnstile(struct mm_id *mm_id)
++/* The threads that the stub of one program may have to run it: stubs=. */
++static int stub_limit = STUB_MAX - 1;
++
++static int __init stub_limit_setup(char *arg)
+ {
+-	struct mm_context *ctx = container_of(mm_id, struct mm_context, id);
++	return get_option(&arg, &stub_limit) == 1 ? 0 : -EINVAL;
++}
++early_param("stubs", stub_limit_setup);
++
++/* The host thread that runs a program for this CPU, for the timer to stop. */
++static DEFINE_PER_CPU(int, stub_running);
+ 
+-	return &ctx->turnstile;
++static struct mm_id *stub_of(struct mm_context *ctx, int n)
++{
++	return n ? &ctx->more[n - 1] : &ctx->id;
+ }
+ 
+-void enter_turnstile(struct mm_id *mm_id)
++static struct mm_id *try_stub(struct mm_context *ctx)
+ {
+-	mutex_lock(__get_turnstile(mm_id));
++	int run = smp_load_acquire(&ctx->stubs), i, n;
++
++	if (run > 1)
++		run--;
++	/* The same CPU gets the same one, if it can. */
++	for (i = 0; i < run; i++) {
++		n = (raw_smp_processor_id() + i) % run;
++		if (!test_bit(n, &ctx->busy) && !test_and_set_bit(n, &ctx->busy))
++			return stub_of(ctx, n);
++	}
++	return NULL;
+ }
+ 
+-void exit_turnstile(struct mm_id *mm_id)
++struct stub_waiter {
++	struct list_head list;
++	struct task_struct *task;
++	struct mm_id *stub;
++};
++
++static struct mm_id *get_stub(struct mm_context *ctx)
+ {
+-	mutex_unlock(__get_turnstile(mm_id));
++	struct mm_id *stub = try_stub(ctx);
++	struct stub_waiter w = { .task = current };
++
++	if (stub)
++		return stub;
++
++	scoped_guard(spinlock_irqsave, &ctx->stub_wait_lock) {
++		list_add_tail(&w.list, &ctx->stub_wait);
++		/* Pairs with put_stub(): it sees us, or we see its stub. */
++		smp_mb();
++		stub = try_stub(ctx);
++		if (stub)
++			list_del(&w.list);
++	}
++	while (!stub) {
++		set_current_state(TASK_UNINTERRUPTIBLE);
++		stub = smp_load_acquire(&w.stub);
++		if (!stub)
++			schedule();
++	}
++	__set_current_state(TASK_RUNNING);
++	return stub;
++}
++
++/*
++ * The one that waits the longest gets it. Left to whoever comes first, a thread
++ * that stops for an interrupt has it back before another one woke up.
++ */
++static void put_stub(struct mm_context *ctx, struct mm_id *stub)
++{
++	struct task_struct *task;
++	struct stub_waiter *w;
++
++	clear_bit_unlock(stub == &ctx->id ? 0 : stub - ctx->more + 1, &ctx->busy);
++	smp_mb__after_atomic();
++	if (list_empty_careful(&ctx->stub_wait))
++		return;
++
++	guard(spinlock_irqsave)(&ctx->stub_wait_lock);
++	w = list_first_entry_or_null(&ctx->stub_wait, struct stub_waiter, list);
++	stub = w ? try_stub(ctx) : NULL;
++	if (!stub)
++		return;
++	list_del(&w->list);
++	/* It may be gone as soon as it sees this. */
++	task = get_task_struct(w->task);
++	smp_store_release(&w->stub, stub);
++	wake_up_process(task);
++	put_task_struct(task);
++}
++
++/*
++ * From here until exit_stub() nothing is scheduled on this CPU. An interrupt
++ * that wants to schedule stops the stub, see alarm_stub().
++ */
++struct mm_id *enter_stub(void)
++{
++	struct mm_context *ctx = &current->mm->context;
++	struct mm_id *stub;
++
++	while (1) {
++		stub = get_stub(ctx);
++		this_cpu_write(stub_running, stub->pid);
++		barrier();
++		if (!(read_thread_flags() & (_TIF_NEED_RESCHED | _TIF_SIGPENDING |
++					     _TIF_NOTIFY_SIGNAL | _TIF_NOTIFY_RESUME)))
++			return stub;
++		exit_stub(stub);
++		interrupt_end();
++	}
++}
++
++void exit_stub(struct mm_id *stub)
++{
++	this_cpu_write(stub_running, 0);
++	put_stub(&current->mm->context, stub);
++}
++
++int is_current_stub(struct mm_id *stub)
++{
++	struct mm_context *ctx;
++
++	if (!current->mm)
++		return 0;
++	ctx = &current->mm->context;
++	return stub == &ctx->id ||
++	       (ctx->more && stub >= ctx->more && stub < ctx->more + STUB_MAX - 1);
++}
++
++/* An interrupt: the program that runs on this CPU, if one does, stops. */
++void alarm_stub(void)
++{
++	int pid = this_cpu_read(stub_running);
++
++	if (pid > 0)
++		os_alarm_process(current->mm->context.id.pid, pid);
++}
++
++/*
++ * Waits until the stub that was given work last has done it. Before new work
++ * for the same memory is given to another, and before a program goes on: it
++ * could still use a page that is another's by now. Under sync_tlb_lock.
++ */
++void drain_stubs(struct mm_context *ctx, struct mm_id *mine)
++{
++	struct mm_id *stub = ctx->queued;
++	struct stub_data *data;
++
++	if (!stub || stub == mine)
++		return;
++	data = (void *)stub->stack;
++	while (smp_load_acquire(&data->syscall_data_len) > 0 &&
++	       READ_ONCE(ctx->id.pid) > 0)
++		cpu_relax();
++	ctx->queued = NULL;
++}
++
++/*
++ * Memory was taken away or protected. The CPUs that run the program now do not
++ * come here before their next system call or fault, so it is done for them,
++ * before whoever took it away uses the pages for something else.
++ */
++void um_tlb_revoke(struct mm_struct *mm)
++{
++	struct mm_context *ctx = &mm->context;
++
++	/* Pairs with try_stub(): it sees what is to do, or we see that it runs. */
++	smp_mb();
++	if (!READ_ONCE(ctx->busy) || !using_seccomp)
++		return;
++
++	if (smp_load_acquire(&ctx->stubs) > 1) {
++		um_tlb_sync_with(mm, NULL);
++		return;
++	}
++	/* Its only stub is running for another CPU, which has to do it. */
++	while (READ_ONCE(ctx->busy) && READ_ONCE(ctx->id.pid) > 0) {
++		scoped_guard(spinlock_irqsave, &ctx->sync_tlb_lock) {
++			if (!ctx->sync_tlb_range_to) {
++				drain_stubs(ctx, NULL);
++				return;
++			}
++		}
++		os_alarm_process(ctx->id.pid, ctx->id.pid);
++		udelay(20);
++	}
++}
++
++/* The stub that never runs the program. */
++struct mm_id *spare_stub(struct mm_context *ctx)
++{
++	return stub_of(ctx, ctx->stubs - 1);
++}
++
++/* One more thread for the stub, made by the thread `by`. */
++static int add_stub(struct mm_context *ctx, struct mm_id *by, struct stub_data *data)
++{
++	int n = ctx->stubs;
++	struct mm_id *stub = &ctx->more[n - 1];
++	struct stub_data *from = (void *)by->stack;
++	struct stub_syscall *sc;
++	unsigned long long offset;
++	int fd;
++
++	/* It begins as the other one waits, and by a return from the same signal. */
++	memcpy(data, from, sizeof(*data));
++	data->futex = FUTEX_IN_CHILD;
++	data->syscall_data_len = 0;
++	data->restart_wait = 0;
++	memset(&data->kern_spin, 0, sizeof(data->kern_spin));
++	memset(&data->stub_spin, 0, sizeof(data->stub_spin));
++
++	*stub = (struct mm_id) {
++		.stack = (unsigned long)data,
++		.sock = ctx->id.sock,
++		.cpu = -1,
++	};
++
++	scoped_guard(spinlock_irqsave, &ctx->sync_tlb_lock) {
++		drain_stubs(ctx, by);
++		fd = phys_mapping(__pa(data), &offset);
++		map(by, STUB_DATA + n * sizeof(*data), sizeof(*data),
++		    UM_PROT_READ | UM_PROT_WRITE, fd, offset);
++		sc = syscall_stub_alloc(by);
++		sc->syscall = STUB_SYSCALL_CLONE;
++		sc->mem.offset = CLONE_VM | CLONE_FS | CLONE_FILES | CLONE_SIGHAND |
++				 CLONE_THREAD | CLONE_SYSVSEM;
++		sc->mem.addr = move_stub_frame(data, n);
++		from->clone_tid = -EAGAIN;
++		if (syscall_stub_flush(by) < 0 || from->clone_tid <= 0) {
++			/* Its memory stays mapped in the stub, so it stays ours. */
++			pr_warn_once("no more threads for a stub: %d\n", from->clone_tid);
++			return -EAGAIN;
++		}
++	}
++	stub->pid = from->clone_tid;
++	/* It comes back at once, with a fault. */
++	wait_stub_done_seccomp(stub, 1, 0);
++
++	scoped_guard(spinlock_irqsave, &ctx->sync_tlb_lock)
++		smp_store_release(&ctx->stubs, n + 1);
++	return 0;
++}
++
++/*
++ * The program got another thread. As many CPUs as it has threads can run it at
++ * once, each with a thread of the stub.
++ */
++void grow_stubs(int threads)
++{
++	struct mm_context *ctx = &current->mm->context;
++	int want = min3(threads, stub_limit, min_t(int, num_online_cpus(), STUB_MAX - 1));
++	struct stub_data *data;
++	struct mm_id *by;
++	int err;
++
++	if (!using_seccomp || want < 2 || READ_ONCE(ctx->stubs) > want)
++		return;
++
++	guard(mutex)(&ctx->stub_mutex);
++	if (!ctx->more)
++		ctx->more = kcalloc(STUB_MAX - 1, sizeof(*ctx->more), GFP_KERNEL);
++	if (!ctx->more)
++		return;
++	do {
++		/* Before get_stub(): freeing memory for it can wait for ours. */
++		data = (void *)__get_free_pages(GFP_KERNEL, ilog2(STUB_DATA_PAGES));
++		if (!data)
++			return;
++		by = get_stub(ctx);
++		err = add_stub(ctx, by, data);
++		put_stub(ctx, by);
++	} while (!err && ctx->stubs < want + 1);
++}
++
++/* The stub process is gone: all that its threads shared with us can go too. */
++static void free_stubs(unsigned long stack, struct mm_id *more, int sock)
++{
++	int i;
++
++	for (i = 0; more && i < STUB_MAX - 1; i++)
++		if (more[i].stack)
++			free_pages(more[i].stack, ilog2(STUB_DATA_PAGES));
++	kfree(more);
++	free_pages(stack, ilog2(STUB_DATA_PAGES));
++	if (sock)
++		os_close_file(sock);
+ }
+ 
+ int init_new_context(struct task_struct *task, struct mm_struct *mm)
+@@ -46,7 +326,13 @@ int init_new_context(struct task_struct *task, struct mm_struct *mm)
+ 	unsigned long stack = 0;
+ 	int ret = -ENOMEM;
+ 
+-	mutex_init(&mm->context.turnstile);
++	mutex_init(&mm->context.stub_mutex);
++	spin_lock_init(&mm->context.stub_wait_lock);
++	INIT_LIST_HEAD(&mm->context.stub_wait);
++	mm->context.more = NULL;
++	mm->context.stubs = 1;
++	mm->context.busy = 0;
++	mm->context.queued = NULL;
+ 	spin_lock_init(&mm->context.sync_tlb_lock);
+ 
+ 	/*
+@@ -81,6 +367,7 @@ int init_new_context(struct task_struct *task, struct mm_struct *mm)
+ 
+ 	/* Ensure the new MM is clean and nothing unwanted is mapped */
+ 	unmap(new_id, 0, STUB_START);
++	mm->context.queued = new_id;
+ 
+ 	return 0;
+ 
+@@ -100,6 +387,7 @@ struct dying_stub {
+ 	struct list_head list;
+ 	int pid;
+ 	unsigned long stack;
++	struct mm_id *more;
+ 	int sock;
+ };
+ 
+@@ -114,9 +402,7 @@ static void reap_dying_stub(pid_t pid)
+ 		if (d->pid != pid)
+ 			continue;
+ 		list_del(&d->list);
+-		if (d->sock)
+-			os_close_file(d->sock);
+-		free_pages(d->stack, ilog2(STUB_DATA_PAGES));
++		free_stubs(d->stack, d->more, d->sock);
+ 		kfree(d);
+ 		return;
+ 	}
+@@ -169,6 +455,7 @@ void destroy_context(struct mm_struct *mm)
+ 		if (d) {
+ 			d->pid = mmu->id.pid;
+ 			d->stack = mmu->id.stack;
++			d->more = mmu->more;
+ 			d->sock = mmu->id.sock;
+ 			scoped_guard(spinlock_irqsave, &mm_list_lock)
+ 				list_add(&d->list, &dying_stubs);
+@@ -184,10 +471,7 @@ void destroy_context(struct mm_struct *mm)
+ 		mmu->id.pid = -1;
+ 	}
+ 
+-	if (using_seccomp && mmu->id.sock)
+-		os_close_file(mmu->id.sock);
+-
+-	free_pages(mmu->id.stack, ilog2(STUB_DATA_PAGES));
++	free_stubs(mmu->id.stack, mmu->more, using_seccomp ? mmu->id.sock : 0);
+ }
+ 
+ static irqreturn_t mm_sigchld_irq(int irq, void* dev)
+@@ -215,13 +499,12 @@ static irqreturn_t mm_sigchld_irq(int irq, void* dev)
+ 		list_for_each_entry(mm_context, &mm_list, list) {
+ 			if (mm_context->id.pid == pid) {
+ 				struct stub_data *stub_data;
++				int i;
+ 				printk("Unexpectedly lost MM child! Affected tasks will segfault.");
+ 
+ 				/* Marks the MM as dead */
+ 				mm_context->id.pid = -1;
+ 
+-				stub_data = (void *)mm_context->id.stack;
+-				stub_data->futex = FUTEX_IN_KERN;
+ 				/*
+ 				 * Unconditional on purpose -- the waiter-bit
+ 				 * wake elision must never be used on this
+@@ -239,7 +522,12 @@ static irqreturn_t mm_sigchld_irq(int irq, void* dev)
+ 				 * spin existed; now the wake is the one kick
+ 				 * that works no matter where the waiter is.)
+ 				 */
+-				os_futex_wake(&stub_data->futex);
++				for (i = 0; i < READ_ONCE(mm_context->stubs); i++) {
++					stub_of(mm_context, i)->pid = -1;
++					stub_data = (void *)stub_of(mm_context, i)->stack;
++					stub_data->futex = FUTEX_IN_KERN;
++					os_futex_wake(&stub_data->futex);
++				}
+ 
+ 				/*
+ 				 * NOTE: Currently executing syscalls by
+diff --git a/arch/um/kernel/skas/process.c b/arch/um/kernel/skas/process.c
+index 4a7673b02..f9ee017d6 100644
+--- a/arch/um/kernel/skas/process.c
++++ b/arch/um/kernel/skas/process.c
+@@ -50,20 +50,9 @@ unsigned long current_stub_stack(void)
+ 	return current->mm->context.id.stack;
+ }
+ 
+-struct mm_id *current_mm_id(void)
++void current_mm_sync(struct mm_id *stub)
+ {
+-	if (current->mm == NULL)
+-		return NULL;
+-
+-	return &current->mm->context.id;
+-}
+-
+-void current_mm_sync(void)
+-{
+-	if (current->mm == NULL)
+-		return;
+-
+-	um_tlb_sync(current->mm);
++	um_tlb_sync_with(current->mm, stub);
+ }
+ 
+ static DEFINE_SPINLOCK(initial_jmpbuf_spinlock);
+diff --git a/arch/um/kernel/skas/stub.c b/arch/um/kernel/skas/stub.c
+index c98b295a2..4e30a34e6 100644
+--- a/arch/um/kernel/skas/stub.c
++++ b/arch/um/kernel/skas/stub.c
+@@ -69,6 +69,11 @@ static __always_inline int syscall_handler(int fd_map[STUB_MAX_FDS])
+ 				return -1;
+ 			}
+ 			break;
++#if STUB_MAX > 1
++		case STUB_SYSCALL_CLONE:
++			d->clone_tid = stub_clone(sc->mem.offset, sc->mem.addr);
++			break;
++#endif
+ 		default:
+ 			d->err = -95; /* EOPNOTSUPP */
+ 			d->syscall_data_len = i;
+@@ -77,7 +82,8 @@ static __always_inline int syscall_handler(int fd_map[STUB_MAX_FDS])
+ 	}
+ 
+ 	d->err = 0;
+-	d->syscall_data_len = 0;
++	/* Other CPUs wait for this: the memory is now as the kernel wants it. */
++	__atomic_store_n(&d->syscall_data_len, 0, __ATOMIC_RELEASE);
+ 
+ 	return 0;
+ }
+diff --git a/arch/um/kernel/skas/stub_exe.c b/arch/um/kernel/skas/stub_exe.c
+index 002e62ade..978a0fbaf 100644
+--- a/arch/um/kernel/skas/stub_exe.c
++++ b/arch/um/kernel/skas/stub_exe.c
+@@ -185,8 +185,10 @@ noinline static void real_init(void)
+ 			BPF_STMT(BPF_LD | BPF_W | BPF_ABS,
+ 				 offsetof(struct seccomp_data, nr)),
+ 
+-			/* [10-16] Check against permitted syscalls */
++			/* [10-17] Check against permitted syscalls */
+ 			BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_futex,
++				 8, 0),
++			BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_clone,
+ 				 7, 0),
+ 			BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K,__NR_recvmsg,
+ 				 6, 0),
+@@ -212,10 +214,10 @@ noinline static void real_init(void)
+ 			BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_rt_sigreturn,
+ 				 1, 0),
+ 
+-			/* [17] Not one of the permitted syscalls */
++			/* [18] Not one of the permitted syscalls */
+ 			BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS),
+ 
+-			/* [18] Permitted call for the stub */
++			/* [19] Permitted call for the stub */
+ 			BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+ 		};
+ 		struct sock_fprog prog = {
 diff --git a/arch/um/kernel/smp.c b/arch/um/kernel/smp.c
-index 6890b3bc1..2eb98189c 100644
+index 6890b3bc1..18d729174 100644
 --- a/arch/um/kernel/smp.c
 +++ b/arch/um/kernel/smp.c
-@@ -15,6 +15,7 @@
+@@ -15,8 +15,10 @@
  #include <linux/threads.h>
  #include <linux/cpu.h>
  #include <linux/hardirq.h>
 +#include <linux/irq_work.h>
  #include <linux/smp.h>
  #include <linux/smp-internal.h>
++#include <asm/mmu_context.h>
  #include <init.h>
-@@ -27,6 +28,7 @@ enum {
+ #include <kern.h>
+ #include <os.h>
+@@ -27,6 +29,7 @@ enum {
  	UML_IPI_CALL_SINGLE,
  	UML_IPI_CALL,
  	UML_IPI_STOP,
@@ -224,7 +1052,7 @@ index 6890b3bc1..2eb98189c 100644
  };
  
  void arch_smp_send_reschedule(int cpu)
-@@ -58,6 +60,19 @@ void smp_send_stop(void)
+@@ -58,6 +61,19 @@ void smp_send_stop(void)
  	}
  }
  
@@ -244,17 +1072,17 @@ index 6890b3bc1..2eb98189c 100644
  static void ipi_handler(int vector, struct uml_pt_regs *regs)
  {
  	struct pt_regs *old_regs = set_irq_regs((struct pt_regs *)regs);
-@@ -65,7 +80,8 @@ static void ipi_handler(int vector, struct uml_pt_regs *regs)
+@@ -65,8 +81,7 @@ static void ipi_handler(int vector, struct uml_pt_regs *regs)
  
  	irq_enter();
  
 -	if (current->mm)
-+	/* A CPU sends itself irq work from the kernel: no user code to stop. */
-+	if (current->mm && vector != UML_IPI_IRQ_WORK)
- 		os_alarm_process(current->mm->context.id.pid);
+-		os_alarm_process(current->mm->context.id.pid);
++	alarm_stub();
  
  	switch (vector) {
-@@ -84,6 +100,10 @@ static void ipi_handler(int vector, struct uml_pt_regs *regs)
+ 	case UML_IPI_RES:
+@@ -84,6 +99,10 @@ static void ipi_handler(int vector, struct uml_pt_regs *regs)
  		generic_smp_call_function_interrupt();
  		break;
  
@@ -265,7 +1093,7 @@ index 6890b3bc1..2eb98189c 100644
  	case UML_IPI_STOP:
  		set_cpu_online(cpu, false);
  		while (1)
-@@ -168,6 +188,8 @@ void __init smp_prepare_cpus(unsigned int max_cpus)
+@@ -168,6 +187,8 @@ void __init smp_prepare_cpus(unsigned int max_cpus)
  	unsigned long deadline;
  
  	os_init_smp();
@@ -274,6 +1102,278 @@ index 6890b3bc1..2eb98189c 100644
  
  	for_each_possible_cpu(cpu) {
  		if (cpu == me)
+diff --git a/arch/um/kernel/time.c b/arch/um/kernel/time.c
+index b344a36b4..710bba3b3 100644
+--- a/arch/um/kernel/time.c
++++ b/arch/um/kernel/time.c
+@@ -16,6 +16,7 @@
+ #include <linux/spinlock.h>
+ #include <linux/threads.h>
+ #include <asm/irq.h>
++#include <asm/mmu_context.h>
+ #include <asm/param.h>
+ #include <kern_util.h>
+ #include <os.h>
+@@ -871,9 +872,8 @@ static irqreturn_t um_timer(int irq, void *dev)
+ 	 * is not executing. Do not notify there and avoid spurious scheduling.
+ 	 */
+ 	if (time_travel_mode != TT_MODE_INFCPU &&
+-	    time_travel_mode != TT_MODE_EXTERNAL &&
+-	    get_current()->mm)
+-		os_alarm_process(get_current()->mm->context.id.pid);
++	    time_travel_mode != TT_MODE_EXTERNAL)
++		alarm_stub();
+ 
+ 	evt->event_handler(evt);
+ 
+diff --git a/arch/um/kernel/tlb.c b/arch/um/kernel/tlb.c
+index 1f175716b..54d0b1e96 100644
+--- a/arch/um/kernel/tlb.c
++++ b/arch/um/kernel/tlb.c
+@@ -47,31 +47,44 @@ void report_enomem(void)
+ 			"vm.max_map_count has been reached.\n");
+ }
+ 
++/*
++ * Whoever changes an entry marks it and then the range, so that one of the two
++ * is seen here. It is not kept from changing meanwhile: the mark goes only
++ * together with the value that was looked at.
++ */
++#define sync_entry(ptr, old)						\
++	(cmpxchg((unsigned long *)(ptr), (old), (old) & ~(unsigned long)_PAGE_NEEDSYNC) == (old))
++
+ static inline int update_pte_range(pmd_t *pmd, unsigned long addr,
+ 				   unsigned long end,
+ 				   struct vm_ops *ops)
+ {
+-	pte_t *pte;
++	pte_t *ptep;
+ 	int ret = 0;
+ 
+-	pte = pte_offset_kernel(pmd, addr);
++	ptep = pte_offset_kernel(pmd, addr);
+ 	do {
+-		if (!pte_needsync(*pte))
++		pte_t pte;
++
++		do {
++			pte = READ_ONCE(*ptep);
++		} while (pte_needsync(pte) && !sync_entry(ptep, pte_val(pte)));
++		if (!pte_needsync(pte))
+ 			continue;
+ 
+-		if (pte_present(*pte)) {
++		if (pte_present(pte)) {
+ 			__u64 offset;
+-			unsigned long phys = pte_val(*pte) & PAGE_MASK;
++			unsigned long phys = pte_val(pte) & PAGE_MASK;
+ 			int fd = phys_mapping(phys, &offset);
+ 			int r, w, x, prot;
+ 
+-			r = pte_read(*pte);
+-			w = pte_write(*pte);
+-			x = pte_exec(*pte);
+-			if (!pte_young(*pte)) {
++			r = pte_read(pte);
++			w = pte_write(pte);
++			x = pte_exec(pte);
++			if (!pte_young(pte)) {
+ 				r = 0;
+ 				w = 0;
+-			} else if (!pte_dirty(*pte))
++			} else if (!pte_dirty(pte))
+ 				w = 0;
+ 
+ 			prot = (r ? UM_PROT_READ : 0) |
+@@ -82,9 +95,7 @@ static inline int update_pte_range(pmd_t *pmd, unsigned long addr,
+ 					prot, fd, offset);
+ 		} else
+ 			ret = ops->unmap(ops->mm_idp, addr, PAGE_SIZE);
+-
+-		*pte = pte_mkuptodate(*pte);
+-	} while (pte++, addr += PAGE_SIZE, ((addr < end) && !ret));
++	} while (ptep++, addr += PAGE_SIZE, ((addr < end) && !ret));
+ 	return ret;
+ }
+ 
+@@ -98,15 +109,17 @@ static inline int update_pmd_range(pud_t *pud, unsigned long addr,
+ 
+ 	pmd = pmd_offset(pud, addr);
+ 	do {
++		pmd_t old;
++
+ 		next = pmd_addr_end(addr, end);
+-		if (!pmd_present(*pmd)) {
+-			if (pmd_needsync(*pmd)) {
+-				ret = ops->unmap(ops->mm_idp, addr,
+-						 next - addr);
+-				pmd_mkuptodate(*pmd);
+-			}
+-		}
+-		else ret = update_pte_range(pmd, addr, next, ops);
++		do {
++			old = READ_ONCE(*pmd);
++		} while (!pmd_present(old) && pmd_needsync(old) &&
++			 !sync_entry(pmd, pmd_val(old)));
++		if (pmd_present(old))
++			ret = update_pte_range(pmd, addr, next, ops);
++		else if (pmd_needsync(old))
++			ret = ops->unmap(ops->mm_idp, addr, next - addr);
+ 	} while (pmd++, addr = next, ((addr < end) && !ret));
+ 	return ret;
+ }
+@@ -121,15 +134,17 @@ static inline int update_pud_range(p4d_t *p4d, unsigned long addr,
+ 
+ 	pud = pud_offset(p4d, addr);
+ 	do {
++		pud_t old;
++
+ 		next = pud_addr_end(addr, end);
+-		if (!pud_present(*pud)) {
+-			if (pud_needsync(*pud)) {
+-				ret = ops->unmap(ops->mm_idp, addr,
+-						 next - addr);
+-				pud_mkuptodate(*pud);
+-			}
+-		}
+-		else ret = update_pmd_range(pud, addr, next, ops);
++		do {
++			old = READ_ONCE(*pud);
++		} while (!pud_present(old) && pud_needsync(old) &&
++			 !sync_entry(pud, pud_val(old)));
++		if (pud_present(old))
++			ret = update_pmd_range(pud, addr, next, ops);
++		else if (pud_needsync(old))
++			ret = ops->unmap(ops->mm_idp, addr, next - addr);
+ 	} while (pud++, addr = next, ((addr < end) && !ret));
+ 	return ret;
+ }
+@@ -144,33 +159,47 @@ static inline int update_p4d_range(pgd_t *pgd, unsigned long addr,
+ 
+ 	p4d = p4d_offset(pgd, addr);
+ 	do {
++		p4d_t old;
++
+ 		next = p4d_addr_end(addr, end);
+-		if (!p4d_present(*p4d)) {
+-			if (p4d_needsync(*p4d)) {
+-				ret = ops->unmap(ops->mm_idp, addr,
+-						 next - addr);
+-				p4d_mkuptodate(*p4d);
+-			}
+-		} else
++		do {
++			old = READ_ONCE(*p4d);
++		} while (!p4d_present(old) && p4d_needsync(old) &&
++			 !sync_entry(p4d, p4d_val(old)));
++		if (p4d_present(old))
+ 			ret = update_pud_range(p4d, addr, next, ops);
++		else if (p4d_needsync(old))
++			ret = ops->unmap(ops->mm_idp, addr, next - addr);
+ 	} while (p4d++, addr = next, ((addr < end) && !ret));
+ 	return ret;
+ }
+ 
+-int um_tlb_sync(struct mm_struct *mm)
++/*
++ * Tells `stub`, one of mm's that waits for this CPU, what changed in mm. It
++ * does it before it runs the program again; without a stub it is done now, by
++ * the spare one.
++ */
++int um_tlb_sync_with(struct mm_struct *mm, struct mm_id *stub)
+ {
++	struct mm_context *ctx = &mm->context;
++	bool now = !stub;
+ 	pgd_t *pgd;
+ 	struct vm_ops ops;
+ 	unsigned long addr, next;
+ 	int ret = 0;
+ 
+-	guard(spinlock_irqsave)(&mm->page_table_lock);
+-	guard(spinlock_irqsave)(&mm->context.sync_tlb_lock);
++	guard(spinlock_irqsave)(&ctx->sync_tlb_lock);
++
++	if (mm != &init_mm) {
++		if (now)
++			stub = spare_stub(ctx);
++		drain_stubs(ctx, stub);
++	}
+ 
+-	if (mm->context.sync_tlb_range_to == 0)
++	if (ctx->sync_tlb_range_to == 0)
+ 		return 0;
+ 
+-	ops.mm_idp = &mm->context.id;
++	ops.mm_idp = stub;
+ 	if (mm == &init_mm) {
+ 		ops.mmap = kern_map;
+ 		ops.unmap = kern_unmap;
+@@ -179,26 +208,35 @@ int um_tlb_sync(struct mm_struct *mm)
+ 		ops.unmap = unmap;
+ 	}
+ 
+-	addr = mm->context.sync_tlb_range_from;
++	addr = ctx->sync_tlb_range_from;
+ 	pgd = pgd_offset(mm, addr);
+ 	do {
+-		next = pgd_addr_end(addr, mm->context.sync_tlb_range_to);
+-		if (!pgd_present(*pgd)) {
+-			if (pgd_needsync(*pgd)) {
+-				ret = ops.unmap(ops.mm_idp, addr,
+-						next - addr);
+-				pgd_mkuptodate(*pgd);
+-			}
+-		} else
++		pgd_t old;
++
++		next = pgd_addr_end(addr, ctx->sync_tlb_range_to);
++		do {
++			old = READ_ONCE(*pgd);
++		} while (!pgd_present(old) && pgd_needsync(old) &&
++			 !sync_entry(pgd, pgd_val(old)));
++		if (pgd_present(old))
+ 			ret = update_p4d_range(pgd, addr, next, &ops);
++		else if (pgd_needsync(old))
++			ret = ops.unmap(ops.mm_idp, addr, next - addr);
+ 	} while (pgd++, addr = next,
+-		 ((addr < mm->context.sync_tlb_range_to) && !ret));
++		 ((addr < ctx->sync_tlb_range_to) && !ret));
++
++	if (mm != &init_mm && stub->syscall_data_len > 0) {
++		if (now)
++			ret = syscall_stub_flush(stub);
++		else
++			ctx->queued = stub;
++	}
+ 
+ 	if (ret == -ENOMEM)
+ 		report_enomem();
+ 
+-	mm->context.sync_tlb_range_from = 0;
+-	mm->context.sync_tlb_range_to = 0;
++	ctx->sync_tlb_range_from = 0;
++	ctx->sync_tlb_range_to = 0;
+ 
+ 	return ret;
+ }
+@@ -222,4 +260,5 @@ void flush_tlb_mm(struct mm_struct *mm)
+ 
+ 	for_each_vma(vmi, vma)
+ 		um_tlb_mark_sync(mm, vma->vm_start, vma->vm_end);
++	um_tlb_revoke(mm);
+ }
+diff --git a/arch/um/os-Linux/internal.h b/arch/um/os-Linux/internal.h
+index bac9fcc8c..0837e819e 100644
+--- a/arch/um/os-Linux/internal.h
++++ b/arch/um/os-Linux/internal.h
+@@ -26,7 +26,6 @@ int timer_alarm_pending(void);
+  * skas/process.c
+  */
+ void wait_stub_done(int pid);
+-void wait_stub_done_seccomp(struct mm_id *mm_idp, int running, int wait_sigsys);
+ 
+ /*
+  * smp.c
 diff --git a/arch/um/os-Linux/mem.c b/arch/um/os-Linux/mem.c
 index 72f302f4d..53299fc34 100644
 --- a/arch/um/os-Linux/mem.c
@@ -306,6 +1406,25 @@ index 72f302f4d..53299fc34 100644
  	if (tempdir == NULL) {
  		tempdir = choose_tempdir();
  		if (tempdir == NULL) {
+diff --git a/arch/um/os-Linux/process.c b/arch/um/os-Linux/process.c
+index 3a2a84ab9..5753b8640 100644
+--- a/arch/um/os-Linux/process.c
++++ b/arch/um/os-Linux/process.c
+@@ -22,12 +22,12 @@
+ #include <os.h>
+ #include <skas/skas.h>
+ 
+-void os_alarm_process(int pid)
++void os_alarm_process(int pid, int tid)
+ {
+ 	if (pid <= 0)
+ 		return;
+ 
+-	kill(pid, SIGALRM);
++	syscall(__NR_tgkill, pid, tid, SIGALRM);
+ }
+ 
+ void os_kill_process(int pid, int reap_child)
 diff --git a/arch/um/os-Linux/sigio.c b/arch/um/os-Linux/sigio.c
 index 6de145f8f..b14004b1a 100644
 --- a/arch/um/os-Linux/sigio.c
@@ -326,8 +1445,22 @@ index 6de145f8f..b14004b1a 100644
  
  	while (1) {
  		r = epoll_wait(epollfd, epoll_events, MAX_EPOLL_EVENTS, -1);
+diff --git a/arch/um/os-Linux/skas/mem.c b/arch/um/os-Linux/skas/mem.c
+index 66eaddc05..de0281df2 100644
+--- a/arch/um/os-Linux/skas/mem.c
++++ b/arch/um/os-Linux/skas/mem.c
+@@ -179,6 +179,9 @@ struct stub_syscall *syscall_stub_alloc(struct mm_id *mm_idp)
+ 	} else {
+ 		sc = &proc_data->syscall_data[mm_idp->syscall_data_len];
+ 		mm_idp->syscall_data_len += 1;
++		/* For other CPUs, see drain_stubs(). */
++		__atomic_store_n(&proc_data->syscall_data_len,
++				 mm_idp->syscall_data_len, __ATOMIC_RELAXED);
+ 	}
+ 	memset(sc, 0, sizeof(*sc));
+ 
 diff --git a/arch/um/os-Linux/skas/process.c b/arch/um/os-Linux/skas/process.c
-index e40bc4559..aef657b54 100644
+index e40bc4559..c3d3b9a8e 100644
 --- a/arch/um/os-Linux/skas/process.c
 +++ b/arch/um/os-Linux/skas/process.c
 @@ -33,6 +33,7 @@
@@ -350,7 +1483,19 @@ index e40bc4559..aef657b54 100644
  			data->signal = 0;
  			/*
  			 * The exchange's release ordering publishes signal and
-@@ -628,10 +634,12 @@ int start_userspace(struct mm_id *mm_id)
+@@ -320,8 +326,10 @@ void wait_stub_done_seccomp(struct mm_id *mm_idp, int running, int wait_sigsys)
+ 		       "%s : failed to wait for stub, pid = %d, errno = %d\n",
+ 		       __func__, mm_idp->pid, errno);
+ 	/* This is not true inside start_userspace */
+-	if (current_mm_id() == mm_idp)
++	if (is_current_stub(mm_idp)) {
++		exit_stub(mm_idp);
+ 		fatal_sigsegv();
++	}
+ }
+ 
+ extern unsigned long current_stub_stack(void);
+@@ -628,10 +636,12 @@ int start_userspace(struct mm_id *mm_id)
  	 * meaningless and the register read is not even guaranteed to be legal.
  	 * See check_stub_cycles().
  	 */
@@ -364,6 +1509,48 @@ index e40bc4559..aef657b54 100644
  	mm_id->pid = clone(userspace_tramp, (void *) sp,
  		    CLONE_VFORK | CLONE_VM | SIGCHLD,
  		    (void *)&tramp_data);
+@@ -753,14 +763,7 @@ void userspace(struct uml_pt_regs *regs)
+ 	interrupt_end();
+ 
+ 	while (1) {
+-		struct mm_id *mm_id = current_mm_id();
+-
+-		/*
+-		 * At any given time, only one CPU thread can enter the
+-		 * turnstile to operate on the same stub process, including
+-		 * executing stub system calls (mmap and munmap).
+-		 */
+-		enter_turnstile(mm_id);
++		struct mm_id *mm_id = enter_stub();
+ 
+ 		/*
+ 		 * When we are in time-travel mode, userspace can theoretically
+@@ -787,7 +790,7 @@ void userspace(struct uml_pt_regs *regs)
+ 
+ 		time_travel_print_bc_msg();
+ 
+-		current_mm_sync();
++		current_mm_sync(mm_id);
+ 
+ 		if (using_seccomp) {
+ 			struct stub_data *proc_data = (void *) mm_id->stack;
+@@ -819,6 +822,7 @@ void userspace(struct uml_pt_regs *regs)
+ 			}
+ 
+ 			mm_id->syscall_data_len = 0;
++			__atomic_store_n(&proc_data->syscall_data_len, 0, __ATOMIC_RELEASE);
+ 			mm_id->syscall_fd_num = 0;
+ 
+ 			err = get_stub_state(regs, proc_data, NULL);
+@@ -1072,7 +1076,7 @@ void userspace(struct uml_pt_regs *regs)
+ 			}
+ 		}
+ 
+-		exit_turnstile(mm_id);
++		exit_stub(mm_id);
+ 
+ 		UPT_SYSCALL_NR(regs) = -1; /* Assume: It's not a syscall */
+ 
 diff --git a/arch/um/os-Linux/smp.c b/arch/um/os-Linux/smp.c
 index 18d3858a7..230ab8218 100644
 --- a/arch/um/os-Linux/smp.c
@@ -452,6 +1639,90 @@ index 18d3858a7..230ab8218 100644
  	cpu_threads[0] = pthread_self();
 +	os_pin(0, 0);
  }
+diff --git a/arch/x86/um/os-Linux/mcontext.c b/arch/x86/um/os-Linux/mcontext.c
+index b1580df80..2b640aa98 100644
+--- a/arch/x86/um/os-Linux/mcontext.c
++++ b/arch/x86/um/os-Linux/mcontext.c
+@@ -113,10 +113,8 @@ static struct _fpstate *get_fpstate(struct stub_data *data,
+ {
+ 	struct _fpstate *res;
+ 
+-	/* Assume floating point registers are on the same page */
+-	res = (void *)(((unsigned long)mcontext->fpregs &
+-			(UM_KERN_PAGE_SIZE - 1)) +
+-		       (unsigned long)&data->sigstack[0]);
++	res = (void *)data +
++	      ((unsigned long)mcontext->fpregs - STUB_DATA) % sizeof(*data);
+ 
+ 	if ((void *)res + sizeof(struct _fpstate) >
+ 	    (void *)data->sigstack + sizeof(data->sigstack))
+@@ -264,3 +262,18 @@ int set_stub_state(struct uml_pt_regs *regs, struct stub_data *data,
+ 
+ 	return 0;
+ }
++
++/* Makes the signal frame in `data` that of the stub's thread `n`. */
++unsigned long move_stub_frame(struct stub_data *data, int n)
++{
++	unsigned long to = STUB_DATA + n * sizeof(*data);
++	ucontext_t *uc = (void *)&data->sigstack[data->mctx_offset] -
++			 offsetof(ucontext_t, uc_mcontext);
++
++	uc->uc_mcontext.fpregs = (void *)(to +
++		((unsigned long)uc->uc_mcontext.fpregs - STUB_DATA) % sizeof(*data));
++	uc->uc_stack.ss_sp = (void *)to;
++	uc->uc_mcontext.gregs[REG_RIP] = 0;
++
++	return to + ((void *)uc - (void *)data);
++}
+diff --git a/arch/x86/um/shared/sysdep/stub_64.h b/arch/x86/um/shared/sysdep/stub_64.h
+index 81fef1c9a..b0eea1dcc 100644
+--- a/arch/x86/um/shared/sysdep/stub_64.h
++++ b/arch/x86/um/shared/sysdep/stub_64.h
+@@ -117,17 +117,40 @@ static __always_inline void trap_myself(void)
+ 
+ static __always_inline void *get_stub_data(void)
+ {
+-	unsigned long ret;
++	unsigned long first, sp;
+ 
+ 	asm volatile (
+ 		"lea 0(%%rip), %0;"
+ 		"andq %1, %0 ;"
+ 		"addq %2, %0 ;"
+-		: "=a" (ret)
++		: "=a" (first)
+ 		: "g" (~(UM_KERN_PAGE_SIZE - 1)),
+ 		  "g" (UM_KERN_PAGE_SIZE));
++	asm volatile ("movq %%rsp, %0" : "=r" (sp));
++
++	/* The stack of the stub's thread is in that thread's own data. */
++	return (void *)(first + ((sp - first) &
++				 ~(STUB_DATA_PAGES * UM_KERN_PAGE_SIZE - 1UL)));
++}
++
++/* See arm64's. */
++static __always_inline long stub_clone(unsigned long flags, unsigned long frame)
++{
++	long ret;
+ 
+-	return (void *)ret;
++	asm volatile (
++		"xorl %%edx, %%edx; xorl %%r10d, %%r10d; xorl %%r8d, %%r8d;"
++		__syscall ";"
++		"testq %%rax, %%rax; jnz 1f;"
++		"movl %4, %%eax;"
++		__syscall ";"
++		"1:"
++		: "=a" (ret)
++		: "0" ((long)__NR_clone), "D" (flags), "S" (frame),
++		  "i" (__NR_rt_sigreturn)
++		: __syscall_clobber, "rdx", "r8", "r10");
++
++	return ret;
+ }
+ 
+ #define stub_start(fn)							\
 diff --git a/drivers/gpu/drm/drm_ioctl.c b/drivers/gpu/drm/drm_ioctl.c
 index 9039a39c4..a66424ab1 100644
 --- a/drivers/gpu/drm/drm_ioctl.c

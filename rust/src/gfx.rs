@@ -324,7 +324,7 @@ impl Renderer {
     pub fn render(&mut self, frame: &Frame, atlas: &mut Atlas, w: u32, h: u32, scale: f32) {
         self.ensure_targets(w, h);
         self.sync_atlas(atlas);
-        if frame.screen.is_some() { self.sync_screen(); }
+        if frame.screen.is_some() { crate::speed::WINDOW.time(|| self.sync_screen()); }
         self.queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&Globals { size: [w as f32, h as f32], srgb: 0.0, scale }));
         // Blur radius follows screen density so the frost looks the same on every phone.
         let spread = (scale * 0.9).max(1.0);

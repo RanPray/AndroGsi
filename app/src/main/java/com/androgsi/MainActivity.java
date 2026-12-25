@@ -129,6 +129,8 @@ public class MainActivity extends NativeActivity {
 
     public String phone() { return "Android " + Build.VERSION.RELEASE + ", " + Build.MANUFACTURER + " " + Build.MODEL; }
 
+    public String timezone() { return java.util.TimeZone.getDefault().getID(); }
+
     public String processMonitor() {
         try { return android.provider.Settings.Global.getString(getContentResolver(), "settings_enable_monitor_phantom_procs"); }
         catch (RuntimeException e) { return null; }

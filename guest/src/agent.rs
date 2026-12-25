@@ -44,6 +44,57 @@ fn gpu_memory() -> std::io::Result<()> {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o444))
 }
 
+fn say(l: &str) { let _ = std::fs::write("/dev/kmsg", format!("<2>androgsi: {l}")); }
+
+/// Turns the apps that draw all the time into machine code. A GSI brings them without it, and Android would do it only on a charger
+/// at night. They run it from their next start on.
+fn compile() {
+    let cmd = |a: &[&str]| Command::new("/system/bin/cmd").args(a).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+    std::thread::sleep(Duration::from_secs(60));
+    let home = cmd(&["package", "resolve-activity", "--brief", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME"]);
+    let home = home.lines().last().and_then(|l| l.split_once('/')).map_or("", |l| l.0);
+    for app in ["com.android.systemui", home, "com.android.settings"] {
+        if app.is_empty() { continue; }
+        let began = std::time::Instant::now();
+        let r = cmd(&["package", "compile", "-m", "speed", "-p", "PRIORITY_BACKGROUND", app]);
+        say(&format!("compiled {app}: {} after {} s", r.lines().last().unwrap_or("no answer"), began.elapsed().as_secs()));
+    }
+}
+
+/// The programs that kept the processors busy, once a minute in the kernel's log: what makes a ROM slow is seen from inside.
+fn busiest() {
+    let read = || -> std::collections::HashMap<u32, (String, u64)> {
+        std::fs::read_dir("/proc").into_iter().flatten().flatten().filter_map(|e| {
+            let id = e.file_name().to_str()?.parse().ok()?;
+            let stat = std::fs::read_to_string(e.path().join("stat")).ok()?;
+            let (name, rest) = stat.split_once('(')?.1.rsplit_once(')')?;
+            let command = std::fs::read_to_string(e.path().join("cmdline")).unwrap_or_default();
+            let name = command.split(['\0', ' ']).next().and_then(|c| c.rsplit('/').next()).filter(|c| !c.is_empty()).unwrap_or(name).into();
+            Some((id, (name, rest.split_whitespace().skip(11).take(2).filter_map(|v| v.parse::<u64>().ok()).sum())))
+        }).collect()
+    };
+    let mut before = read();
+    loop {
+        std::thread::sleep(Duration::from_secs(60));
+        let now = read();
+        let mut spent: Vec<(u64, &str)> = now.iter().map(|(id, (name, t))| (t.saturating_sub(before.get(id).map_or(0, |b| b.1)), name.as_str())).collect();
+        spent.sort_by(|a, b| b.cmp(a));
+        // A tick is a hundredth of a second, so 6000 are one processor for the minute.
+        let l: Vec<String> = spent.iter().take(8).map(|(t, name)| format!("{name} {}%", t / 60)).collect();
+        say(&format!("busy {}%: {}", spent.iter().map(|s| s.0).sum::<u64>() / 60, l.join(", ")));
+        before = now;
+    }
+}
+
+/// The phone's time zone, until one was chosen in the ROM.
+fn timezone() {
+    let get = |name: &str| Command::new("/system/bin/getprop").arg(name).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+    let phone = get("ro.boot.androgsi.timezone");
+    if !phone.is_empty() && matches!(get("persist.sys.timezone").as_str(), "" | "GMT" | "UTC") {
+        let _ = Command::new("/system/bin/cmd").args(["alarm", "set-timezone", &phone]).status();
+    }
+}
+
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("gpu-memory") {
         if let Err(e) = gpu_memory() { println!("androgsi: no count of the GPU's memory: {e}"); std::process::exit(1); }
@@ -51,6 +102,9 @@ fn main() {
     }
     // A screen that went dark has no button here to wake it.
     let _ = Command::new("/system/bin/cmd").args(["settings", "put", "global", "stay_on_while_plugged_in", "15"]).status();
+    timezone();
+    std::thread::spawn(busiest);
+    std::thread::spawn(compile);
     // The router of the virtual network is the app; it answers this port itself.
     loop {
         if let Ok(s) = TcpStream::connect(("10.0.2.2", 5037)) { let _ = serve(s); }

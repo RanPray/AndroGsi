@@ -80,7 +80,7 @@ service androgsi-log /system/bin/logcat -b main,system,crash -v tag -f /dev/ttyS
 service androgsi-agent /vendor/bin/androgsi-agent
     disabled
     user shell
-    group shell inet
+    group shell inet readproc
     seclabel u:r:init:s0
 
 # How far the start has come, for the app (machine.rs).

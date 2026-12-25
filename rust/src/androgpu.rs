@@ -1,5 +1,6 @@
 //! androgpu: the graphics card of the AndroGsi computer, a virtio GPU with one screen. With virgl the system's OpenGL runs on the
 //! phone's GPU; without it the system draws with the CPU. Its finished pictures come into `SCREEN`, which the app shows.
+use crate::speed;
 use crate::vhost::{Device, Memory};
 use crate::virgl::{Iov, Virgl};
 use std::collections::HashMap;
@@ -131,7 +132,7 @@ impl Gpu {
                 let (x0, x1, y0, y1) = (x.max(px), (x + w).min(px + pw), y.max(py), (y + h).min(py + ph));
                 if x0 >= x1 || y0 >= y1 { return OK; }
                 // From the GPU only the part comes that changed; the lock waits until it is here.
-                let part = match &self.virgl { Some(v) => match v.read(n(4), [x0, y0, x1 - x0, y1 - y0]) { Some(p) => p, None => return PARAMETER }, None => vec![] };
+                let part = match &self.virgl { Some(v) => match speed::PICTURE.time(|| v.read(n(4), [x0, y0, x1 - x0, y1 - y0])) { Some(p) => p, None => return PARAMETER }, None => vec![] };
                 let (all, wide, left, top) = if self.virgl.is_some() { (&part, x1 - x0, x0, y0) } else { (&r.px, r.w, 0, 0) };
                 let mut s = SCREEN.lock().unwrap();
                 if (s.w, s.h) != (pw, ph) { return OK; }
@@ -227,10 +228,10 @@ impl Gpu {
                 self.resources.insert(n(0), Resource { w: n(4), h: n(5), red: red_first(n(2)), ..Default::default() });
                 OK
             }
-            0x205 | 0x206 => done(self.resources.contains_key(&n(8)) && v.transfer(t == 0x205, n(8), context, n(9), (n(10), n(11)), std::array::from_fn(n), n(6) as u64 | (n(7) as u64) << 32)),
+            0x205 | 0x206 => done(self.resources.contains_key(&n(8)) && speed::SEND.time(|| v.transfer(t == 0x205, n(8), context, n(9), (n(10), n(11)), std::array::from_fn(n), n(6) as u64 | (n(7) as u64) << 32))),
             0x207 => {
                 let mut words: Vec<u32> = b.get(32..32 + n(0) as usize).unwrap_or(&[]).chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
-                done(v.submit(context, &mut words))
+                done(speed::DRAW.time(|| v.submit(context, &mut words)))
             }
             t => { log::info!("androgpu: command {t:#x}"); (0x1200, vec![]) }
         }

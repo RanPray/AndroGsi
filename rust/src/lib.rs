@@ -16,6 +16,7 @@ pub mod logs;
 pub mod machine;
 pub mod rom;
 pub mod settings;
+pub mod speed;
 pub mod system;
 pub mod ui;
 pub mod vhost;

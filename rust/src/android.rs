@@ -83,6 +83,7 @@ pub fn dns() -> String { get(jni_str!("dns")) }
 
 /// Where Android unpacked the app's programs.
 pub fn native_dir() -> String { get(jni_str!("nativeDir")) }
+pub fn timezone() -> String { get(jni_str!("timezone")) }
 pub fn language() -> String { get(jni_str!("language")) }
 /// Top and bottom system bar insets in pixels, or None while the view is not attached yet.
 pub fn system_bar_insets() -> Option<(i32, i32)> {

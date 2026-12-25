@@ -81,7 +81,7 @@ jobs:
       - uses: actions/checkout@v4
       - id: roms
         run: echo "roms=$(jq -c "$ONLY" .github/roms.json)" >> "$GITHUB_OUTPUT"
-        env: {ONLY: "${{ contains(github.event.head_commit.message, '[all ROMs]') && '.' || '.[:2]' }}"}
+        env: {ONLY: "${{ contains(github.event.head_commit.message, '[all ROMs]') && '.' || contains(github.event.head_commit.message, '[compare]') && '.[:3]' || '.[:2]' }}"}
       - id: cache
         uses: actions/cache@v4
         with: {path: vendor/out, key: "vendor-${{ hashFiles('vendor/**', 'guest/**', 'mesa/*') }}-${{ needs.mesa.result }}"}
@@ -186,7 +186,8 @@ jobs:
     strategy:
       fail-fast: false
       # The GSIs of roms.json, `graphics` being what draws them: the CPU inside the system, or the computer's OpenGL ES outside it, as
-      # the phone's GPU would. A push tries the first two; one whose message holds [all ROMs] tries every one.
+      # the phone's GPU would. A push tries the first two; one whose message holds [all ROMs] tries every one,
+      # and [compare] the second with a setting (`args`) and without.
       matrix: {include: "${{ fromJSON(needs.vendor.outputs.roms) }}"}
     steps:
       - uses: actions/checkout@v4
@@ -204,6 +205,12 @@ jobs:
         run: |
           (cd rust && cargo build --release); chmod +x programs/*
           if [ ${{ matrix.graphics }} = gpu ]; then sudo apt-get update -q > /dev/null; sudo apt-get install -y -q libepoxy-dev meson ninja-build libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri > /dev/null; gpu/build.sh programs here; fi
+      # A program with several threads: whether the kernel keeps their memory right, and how much of it runs at once.
+      - name: Threads
+        run: |
+          mkdir -p t/{dev,proc}; gcc -O2 -static -pthread -o t/init kernel/test/threads.c; sudo mknod t/dev/console c 5 1; (cd t; find . | cpio -o -H newc --quiet) > t.cpio
+          for n in 1 8; do echo "== stubs=$n"; timeout -s KILL 90 programs/libkernel.so mem=1G ncpus=4 seccomp=on pin=on stubs=$n "stub_exe=$PWD/programs/libstub.so" uml_dir=. umid=t initrd=t.cpio con=null ssl=null ssl0=null,fd:1 console=ttyS0 < /dev/null 2>&1 | tee t.txt | sed -n '/Run .init/,$p' | head -40; done
+          grep "threads: right" t.txt
       - name: Import
         run: |
           [ -z "${{ matrix.url }}" ] || curl -sSfL --retry 3 -o rom.zip "${{ matrix.url }}"
@@ -211,14 +218,14 @@ jobs:
           ANDROGSI_DATA=$PWD/data rust/target/release/androgsi-cli import rom.zip 2> /dev/null | tail -n 12
       - name: Boot
         run: |
-          export ANDROGSI_DATA=$PWD/data ANDROGSI_KERNEL=$PWD/programs EGL_PLATFORM=surfaceless LD_LIBRARY_PATH=$PWD/programs ANDROGSI_ARGS=androgsi.test
+          export ANDROGSI_DATA=$PWD/data ANDROGSI_KERNEL=$PWD/programs EGL_PLATFORM=surfaceless LD_LIBRARY_PATH=$PWD/programs ANDROGSI_ARGS="androgsi.test ${{ matrix.args }}"
           curl -sSfL --retry 3 -o test.apk https://f-droid.org/F-Droid.apk
-          for o in ready "wait 60" "apk test.apk" "wait 30" "tap 477 1425" "wait 30" "swipe 360 1500 360 300" "wait 30" end; do echo "$o"; done |
-            timeout -s KILL 940 rust/target/release/androgsi-cli boot 900 out > out/run.txt 2>&1 || true
-          grep -E '^(apk|picture|stuck|androgsi:)|androgsi: stage|messages dropped|fresh code|Fatal signal' out/run.txt; ! grep -qE 'fresh code: FAILED|virgl: cannot start|still holds the GPU' out/run.txt || BAD=1; echo ======
+          for o in ready "wait 60" "apk test.apk" "wait 30" "tap 477 1425" "wait 30" "swipe 360 1500 360 300" "wait 90" $(seq 20) end; do case "$o" in [0-9]*) printf "swipe 360 1300 360 500\nwait 1\nswipe 360 500 360 1300\nwait 1\n";; *) echo "$o";; esac; done |
+            TZ=Asia/Jakarta timeout -s KILL 940 rust/target/release/androgsi-cli boot 900 out > out/run.txt 2>&1 || true
+          grep -E '^(apk|picture|stuck|androgsi:|INFO speed)|androgsi: (stage|busy|compiled)|messages dropped|fresh code|Fatal signal' out/run.txt; ! grep -qE 'fresh code: FAILED|virgl: cannot start|still holds the GPU' out/run.txt || BAD=1; echo ======
           head -c 900000 out/run.txt; echo; echo ======; tail -n 150 out/run.txt; cp data/*.log out/
           echo; echo ====== system.log; tail -c 500000 out/system.log
           .github/pictures.sh out; [ -z "${BAD:-}" ]
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
-        with: {name: "test-${{ matrix.rom }}-${{ matrix.graphics }}", path: out}
+        with: {name: "test-${{ matrix.rom }}-${{ matrix.graphics }}${{ matrix.args && '-before' }}", path: out}

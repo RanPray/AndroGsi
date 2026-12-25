@@ -52,6 +52,14 @@ fn programs() -> PathBuf {
     std::env::var_os("ANDROGSI_KERNEL").map_or_else(|| "kernel/out".into(), Into::into)
 }
 
+/// The phone's, like Asia/Jakarta.
+fn timezone() -> String {
+    #[cfg(target_os = "android")]
+    return crate::android::timezone();
+    #[cfg(not(target_os = "android"))]
+    std::env::var("TZ").unwrap_or_default()
+}
+
 /// Starts the ROM in the folder `os`. `size` is the screen's in pixels, `density` how many of them Android takes for an inch.
 pub fn start(os: &Path, name: &str, size: (u32, u32), density: u32) -> Result<(), String> {
     if state() == State::On { return Err(msg!("A ROM is running already").into()); }
@@ -128,7 +136,7 @@ fn run(os: &Path, name: &str, (w, h): (u32, u32), density: u32) -> io::Result<()
         .args(["con=null", "ssl=null", "ssl0=fd:0,fd:1", &format!("ssl1=fd:{0},fd:{0}", logs.as_raw_fd()), "console=ttyS0", "noreboot"])
         .args(["root=", "loop.max_part=7", "printk.devkmsg=on", "log_buf_len=2M", "audit=0", "firmware_class.path=/vendor/firmware"])
         .args(["androidboot.hardware=androgsi", "androidboot.force_normal_boot=1", "androidboot.selinux=permissive", "androidboot.verifiedbootstate=orange"])
-        .args(["androidboot.serialno=ANDROGSI", "androidboot.slot_suffix=",
+        .args([&format!("androidboot.androgsi.timezone={}", timezone()), "androidboot.serialno=ANDROGSI", "androidboot.slot_suffix=",
             // No sound card yet: the audio service plays into nothing instead of looking for one.
             "androidboot.audio.tinyalsa.ignore_output=true", "androidboot.audio.tinyalsa.simulate_input=true", &format!("androidboot.lcd_density={density}")])
         .args(if gpu { ["androidboot.hardware.egl=mesa", "androidboot.opengles.version=196610"] } else { ["androidboot.hardware.egl=angle", "androidboot.opengles.version=196609"] })
@@ -145,13 +153,15 @@ fn run(os: &Path, name: &str, (w, h): (u32, u32), density: u32) -> io::Result<()
     #[cfg(target_os = "android")]
     crate::android::keep(&format!("{name} · AndroGsi"));
 
-    std::thread::spawn(|| {
+    let mut speed = crate::speed::Speed::new(child.id() as i32);
+    std::thread::spawn(move || {
         // A phone can stop an app behind others, and the whole system with it. The log says so, or it looks like a fault of the system.
         let mut last = std::time::Instant::now();
         while state() == State::On {
             std::thread::sleep(std::time::Duration::from_secs(1));
             if last.elapsed().as_secs() >= 5 { say(format!("androgsi: the phone paused AndroGsi for {} s", last.elapsed().as_secs())); }
             last = std::time::Instant::now();
+            if let Some(l) = speed.line() { log::info!("{l}"); }
         }
     });
     // The start before this one stays: it is often the one that went wrong.
