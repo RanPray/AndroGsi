@@ -1,8 +1,8 @@
 diff --git a/arch/arm64/um/Kconfig b/arch/arm64/um/Kconfig
-index b9efdab28..9ae972bf9 100644
+index b9efdab28..1589c0f87 100644
 --- a/arch/arm64/um/Kconfig
 +++ b/arch/arm64/um/Kconfig
-@@ -18,6 +18,11 @@ config UML_ARM64
+@@ -18,6 +18,13 @@ config UML_ARM64
  	# host, and a host that cannot do SMP at all (ptrace userspace) boots
  	# on one CPU rather than refusing to boot.
  	select UML_SUBARCH_SUPPORTS_SMP
@@ -11,10 +11,12 @@ index b9efdab28..9ae972bf9 100644
 +	select HAVE_EBPF_JIT
 +	# Android's init looks for these switches and asks for 24 bits or more.
 +	select HAVE_ARCH_MMAP_RND_BITS
++	# Android's runtime collects garbage with it; nothing in it is the CPU's.
++	select HAVE_ARCH_USERFAULTFD_MINOR if USERFAULTFD
  	select ARCH_USE_QUEUED_RWLOCKS
  	select ARCH_USE_QUEUED_SPINLOCKS
  	select HAVE_EFFICIENT_UNALIGNED_ACCESS
-@@ -86,6 +91,14 @@ config UML_ARM64
+@@ -86,6 +93,14 @@ config UML_ARM64
  config 64BIT
  	def_bool y
  
@@ -148,22 +150,22 @@ index 96217b993..cc6ee3c70 100644
  	if (info.jited_prog_len && ulen) {
  		if (bpf_dump_raw_ok(file->f_cred)) {
  			uinsns = u64_to_user_ptr(info.jited_prog_insns);
-diff --git a/security/selinux/include/security.h b/security/selinux/include/security.h
-index a74415e3a..b3b676def 100644
---- a/security/selinux/include/security.h
-+++ b/security/selinux/include/security.h
-@@ -127,9 +127,13 @@ static inline bool enforcing_enabled(void)
- 	return READ_ONCE(selinux_state.enforcing);
- }
+diff --git a/security/selinux/selinuxfs.c b/security/selinux/selinuxfs.c
+index c7d914769..1a14d0066 100644
+--- a/security/selinux/selinuxfs.c
++++ b/security/selinux/selinuxfs.c
+@@ -153,7 +153,13 @@ static ssize_t sel_write_enforce(struct file *file, const char __user *buf,
+ 	if (sscanf(page, "%d", &scan_value) != 1)
+ 		goto out;
  
-+/*
-+ * The system's policy is loaded, but what it forbids is only logged: it was
-+ * written for the maker's vendor side, and this machine has another one. init
-+ * of a `user` build insists on switching it on, so the switch does nothing.
-+ */
- static inline void enforcing_set(bool value)
- {
--	WRITE_ONCE(selinux_state.enforcing, value);
- }
- #else
- static inline bool enforcing_enabled(void)
+-	new_value = !!scan_value;
++	/*
++	 * The system's policy is loaded, but what it forbids is only logged: it
++	 * was written for the maker's vendor side, and this machine has another
++	 * one. init of a `user` build insists on switching it on, so the switch
++	 * stays off, and says so to who asks.
++	 */
++	new_value = false;
+ 
+ 	old_value = enforcing_enabled();
+ 	if (new_value != old_value) {

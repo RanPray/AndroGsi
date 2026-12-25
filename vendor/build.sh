@@ -20,6 +20,8 @@ for a in v/apex/*.apex; do
     case "$n" in com.android.hardware.*) [[ $keep == *" ${n#com.android.hardware.} "* ]] || rm "$a";; com.google.cf.gralloc|com.google.cf.health|com.google.cf.light|com.google.cf.vulkan.pastel) ;; *) rm "$a";; esac
 done
 cd v
+# In a GSI, /odm is made of links into here; Cuttlefish links back.
+rm -f odm; mkdir -p odm/{apex,app,bin,etc/init,firmware,framework,lib,lib64,overlay,priv-app,usr}
 rm -rf lib/modules lib64/modules bin/dlkm_loader bin/init_dev_config bin/socket_vsock_proxy bin/suspend_blocker bin/v4l2-* bin/snapshot_hook_* bin/cuttlefish_sensor_injection \
     bin/hw/*biometrics* bin/hw/*sensors* bin/hw/*motioncontext* etc/init/{init.cutf_cvm,init_graphics.vendor,seriallogging,face-default,fingerprint-default,motioncontext-service-default,android.hardware.sensors-service-multihal}.rc \
     etc/fstab.* etc/bpf etc/sensors etc/config/emu_camera* etc/telephony priv-app/CuttlefishService overlay/*Cuttlefish* overlay/cuttlefish_overlay_{nfc,uwb}* firmware \
