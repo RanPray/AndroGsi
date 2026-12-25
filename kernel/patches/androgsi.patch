@@ -71,6 +71,30 @@ index 1c239737d..16f358916 100644
  	err = register_lines(&driver, &console_ops, vts,
  					ARRAY_SIZE(vts));
  	if (err)
+diff --git a/arch/um/drivers/virtio_uml.c b/arch/um/drivers/virtio_uml.c
+index 7425a8548..f658d3b4d 100644
+--- a/arch/um/drivers/virtio_uml.c
++++ b/arch/um/drivers/virtio_uml.c
+@@ -20,6 +20,7 @@
+  *
+  * Based on Virtio MMIO driver by Pawel Moll, copyright 2011-2014, ARM Ltd.
+  */
++#include <linux/dma-mapping.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
+@@ -1217,6 +1218,11 @@ static int virtio_uml_probe(struct platform_device *pdev)
+ 			return PTR_ERR(pdata);
+ 	}
+ 
++	/* The device reads our memory by its address, wherever it is. */
++	rc = dma_coerce_mask_and_coherent(&pdev->dev, DMA_BIT_MASK(64));
++	if (rc)
++		return rc;
++
+ 	vu_dev = kzalloc_obj(*vu_dev);
+ 	if (!vu_dev)
+ 		return -ENOMEM;
 diff --git a/arch/um/include/asm/Kbuild b/arch/um/include/asm/Kbuild
 index 30fa8a745..b51f9d234 100644
 --- a/arch/um/include/asm/Kbuild
