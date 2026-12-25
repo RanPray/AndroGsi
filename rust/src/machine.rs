@@ -125,7 +125,7 @@ fn run(os: &Path, name: &str, (w, h): (u32, u32), density: u32) -> io::Result<()
     }
     c.args(["virtio_uml.device=gpu:16", "virtio_uml.device=touch:18", "virtio_uml.device=keyboard:18", "virtio_uml.device=net:1"])
         .args(["con=null", "ssl=null", "ssl0=fd:0,fd:1", &format!("ssl1=fd:{0},fd:{0}", logs.as_raw_fd()), "console=ttyS0", "noreboot"])
-        .args(["root=", "loop.max_part=7", "printk.devkmsg=on", "audit=0", "firmware_class.path=/vendor/firmware"])
+        .args(["root=", "loop.max_part=7", "printk.devkmsg=on", "log_buf_len=2M", "audit=0", "firmware_class.path=/vendor/firmware"])
         .args(["androidboot.hardware=androgsi", "androidboot.force_normal_boot=1", "androidboot.selinux=permissive", "androidboot.verifiedbootstate=orange"])
         .args(["androidboot.serialno=ANDROGSI", "androidboot.slot_suffix=",
             // No sound card yet: the audio service plays into nothing instead of looking for one.
