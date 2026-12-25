@@ -28,6 +28,8 @@ fn serve(s: TcpStream) -> std::io::Result<()> {
 }
 
 fn main() {
+    // A screen that went dark has no button here to wake it.
+    let _ = Command::new("/system/bin/cmd").args(["settings", "put", "global", "stay_on_while_plugged_in", "15"]).status();
     // The router of the virtual network is the app; it answers this port itself.
     loop {
         if let Ok(s) = TcpStream::connect(("10.0.2.2", 5037)) { let _ = serve(s); }
