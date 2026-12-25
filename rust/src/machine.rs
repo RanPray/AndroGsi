@@ -117,7 +117,7 @@ fn run(os: &Path, name: &str, (w, h): (u32, u32), density: u32) -> io::Result<()
     let ((ours, theirs), (log, logs)) = (line()?, line()?);
     let real = |p: PathBuf| std::fs::canonicalize(p).map(|p| p.display().to_string());
     let mut c = Command::new(real(programs.join("libkernel.so"))?);
-    c.args([format!("mem={}M", crate::settings::ram()), format!("ncpus={}", crate::settings::cpus()), "seccomp=on".into(), format!("stub_exe={}", real(programs.join("libstub.so"))?)])
+    c.args([format!("mem={}M", crate::settings::ram()), format!("ncpus={}", crate::settings::cpus()), "seccomp=on".into(), "pin=on".into(), format!("stub_exe={}", real(programs.join("libstub.so"))?)])
         .args(["uml_dir=.".into(), "umid=gsi".into(), format!("initrd={}", real(programs.join("libinitrd.so"))?)]);
     // The name after the commas is the disk's serial number. Without one, reading it in /sys ends this kernel on ARM64.
     for (n, file) in [("0r", os.join("system.img")), ("1r", programs.join("libvendor.so")), ("2", os.join("metadata.img")), ("3", os.join("data.img"))] {

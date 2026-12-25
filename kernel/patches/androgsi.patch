@@ -99,6 +99,43 @@ index fcc3c3391..ec5c46d91 100644
  #define STUB_DATA_PAGES 4
  #else
  #define STUB_DATA_PAGES 2
+diff --git a/arch/um/include/shared/skas/mm_id.h b/arch/um/include/shared/skas/mm_id.h
+index 49d3b8b54..10b43dde1 100644
+--- a/arch/um/include/shared/skas/mm_id.h
++++ b/arch/um/include/shared/skas/mm_id.h
+@@ -18,6 +18,8 @@ struct mm_id {
+ 	/* Only used with SECCOMP mode */
+ 	int sock;
+ 	int syscall_fd_num;
++	/* The CPU whose thread its stub runs beside, see os_pin(). */
++	int cpu;
+ 	int syscall_fd_map[STUB_MAX_FDS];
+ };
+ 
+diff --git a/arch/um/include/shared/smp.h b/arch/um/include/shared/smp.h
+index dbd96fe68..1eadfbdbd 100644
+--- a/arch/um/include/shared/smp.h
++++ b/arch/um/include/shared/smp.h
+@@ -16,6 +16,9 @@ void um_ncpus_init(void);
+ static inline void um_ncpus_force_up(void) { uml_ncpus = 1; }
+ 
+ int uml_curr_cpu(void);
++int os_pinned(void);
++void os_pin(int pid, int cpu);
++void os_unpin(void);
+ void uml_start_secondary(void *opaque);
+ void uml_ipi_handler(int vector);
+ 
+@@ -23,6 +26,9 @@ void uml_ipi_handler(int vector);
+ 
+ #define uml_ncpus 1
+ #define uml_curr_cpu() 0
++static inline int os_pinned(void) { return 0; }
++static inline void os_pin(int pid, int cpu) { }
++static inline void os_unpin(void) { }
+ static inline void um_ncpus_init(void) { }
+ static inline void um_ncpus_force_up(void) { }
+ 
 diff --git a/arch/um/kernel/skas/Makefile b/arch/um/kernel/skas/Makefile
 index df602bfee..a7b14acd3 100644
 --- a/arch/um/kernel/skas/Makefile
@@ -144,6 +181,152 @@ index 72f302f4d..53299fc34 100644
  	if (tempdir == NULL) {
  		tempdir = choose_tempdir();
  		if (tempdir == NULL) {
+diff --git a/arch/um/os-Linux/sigio.c b/arch/um/os-Linux/sigio.c
+index 6de145f8f..b14004b1a 100644
+--- a/arch/um/os-Linux/sigio.c
++++ b/arch/um/os-Linux/sigio.c
+@@ -17,6 +17,7 @@
+ #include <init.h>
+ #include <os.h>
+ #include <sigio.h>
++#include <smp.h>
+ #include <um_malloc.h>
+ 
+ /*
+@@ -37,6 +38,7 @@ static void *write_sigio_thread(void *unused)
+ 	int r;
+ 
+ 	os_fix_helper_thread_signals();
++	os_unpin();
+ 
+ 	while (1) {
+ 		r = epoll_wait(epollfd, epoll_events, MAX_EPOLL_EVENTS, -1);
+diff --git a/arch/um/os-Linux/skas/process.c b/arch/um/os-Linux/skas/process.c
+index e40bc4559..aef657b54 100644
+--- a/arch/um/os-Linux/skas/process.c
++++ b/arch/um/os-Linux/skas/process.c
+@@ -33,6 +33,7 @@
+ #include <linux/futex.h>
+ #include <linux/threads.h>
+ #include <timetravel.h>
++#include <smp.h>
+ /*
+  * __READ_ONCE, without <asm-generic/rwonce.h>.
+  *
+@@ -198,6 +199,11 @@ void wait_stub_done_seccomp(struct mm_id *mm_idp, int running, int wait_sigsys)
+ 						&msgh, 0));
+ 			}
+ 
++			if (os_pinned() && mm_idp->cpu != uml_curr_cpu()) {
++				mm_idp->cpu = uml_curr_cpu();
++				os_pin(mm_idp->pid, mm_idp->cpu);
++			}
++
+ 			data->signal = 0;
+ 			/*
+ 			 * The exchange's release ordering publishes signal and
+@@ -628,10 +634,12 @@ int start_userspace(struct mm_id *mm_id)
+ 	 * meaningless and the register read is not even guaranteed to be legal.
+ 	 * See check_stub_cycles().
+ 	 */
+-	proc_data->spin_ticks = have_stub_cycles ?
++	proc_data->spin_ticks = have_stub_cycles && !os_pinned() ?
+ 		seccomp_spin_us * stub_cycles_per_us() : 0;
+ 	}
+ 
++	/* It inherits the CPU of this thread. */
++	mm_id->cpu = uml_curr_cpu();
+ 	mm_id->pid = clone(userspace_tramp, (void *) sp,
+ 		    CLONE_VFORK | CLONE_VM | SIGCHLD,
+ 		    (void *)&tramp_data);
+diff --git a/arch/um/os-Linux/smp.c b/arch/um/os-Linux/smp.c
+index 18d3858a7..230ab8218 100644
+--- a/arch/um/os-Linux/smp.c
++++ b/arch/um/os-Linux/smp.c
+@@ -7,6 +7,9 @@
+ #include <errno.h>
+ #include <pthread.h>
+ #include <signal.h>
++#include <string.h>
++#include <unistd.h>
++#include <sys/syscall.h>
+ #include <kern_util.h>
+ #include <um_malloc.h>
+ #include <init.h>
+@@ -21,6 +24,59 @@ struct cpu_thread_data {
+ 
+ static __thread int __curr_cpu;
+ 
++/*
++ * A stub and the CPU thread it works for take turns: one always waits for the
++ * other. On the same host CPU a turn is a plain context switch. On two of them
++ * it wakes a CPU that has just gone to sleep, which on a phone takes far longer
++ * than the turn itself, and neither ever looks busy enough for a higher clock.
++ * So each guest CPU gets a host CPU, and the stubs follow.
++ */
++static unsigned long host_cpus[16];
++static int host_cpu_list[sizeof(host_cpus) * 8], host_cpu_count;
++
++int os_pinned(void)
++{
++	return host_cpu_count > 0;
++}
++
++void os_pin(int pid, int cpu)
++{
++	unsigned long mask[16] = { 0 };
++	int to;
++
++	if (!host_cpu_count)
++		return;
++	to = host_cpu_list[cpu % host_cpu_count];
++	mask[to / (8 * sizeof(long))] = 1UL << (to % (8 * sizeof(long)));
++	/* The host may have taken that CPU away; then it chooses, as before. */
++	syscall(__NR_sched_setaffinity, pid, sizeof(mask), mask);
++}
++
++/* For a thread that is no guest CPU but was made by one. */
++void os_unpin(void)
++{
++	if (host_cpu_count)
++		syscall(__NR_sched_setaffinity, 0, sizeof(host_cpus), host_cpus);
++}
++
++static int __init uml_pin_setup(char *line, int *add)
++{
++	int i;
++
++	*add = 0;
++	if (strcmp(line, "on") || syscall(__NR_sched_getaffinity, 0, sizeof(host_cpus), host_cpus) < 0)
++		return 0;
++	for (i = 0; i < (int)(sizeof(host_cpus) * 8); i++)
++		if (host_cpus[i / (8 * sizeof(long))] >> (i % (8 * sizeof(long))) & 1)
++			host_cpu_list[host_cpu_count++] = i;
++	return 0;
++}
++
++__uml_setup("pin=", uml_pin_setup,
++"pin=<on|off>\n"
++"    Keeps each guest CPU, and the process it runs, on a host CPU of its own.\n"
++"    Default: off.\n\n");
++
+ int uml_curr_cpu(void)
+ {
+ 	return __curr_cpu;
+@@ -33,6 +89,7 @@ static void *cpu_thread(void *arg)
+ 	struct cpu_thread_data *data = arg;
+ 
+ 	__curr_cpu = data->cpu;
++	os_pin(0, data->cpu);
+ 
+ 	uml_start_secondary(data);
+ 
+@@ -145,4 +202,5 @@ void __init os_init_smp(void)
+ 		panic("%s: sigaction failed, errno = %d", __func__, errno);
+ 
+ 	cpu_threads[0] = pthread_self();
++	os_pin(0, 0);
+ }
 diff --git a/drivers/gpu/drm/drm_ioctl.c b/drivers/gpu/drm/drm_ioctl.c
 index 9039a39c4..a66424ab1 100644
 --- a/drivers/gpu/drm/drm_ioctl.c
