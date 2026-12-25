@@ -154,14 +154,23 @@ jobs:
         with: {name: AndroGsi-apk, path: out/*.apk}
 
   # The GSI of the test, fetched once and then kept in the cache.
+  # The GSIs that the test starts. Fetched once, then kept in the cache.
   rom:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - {name: rom-17239458, url: "https://axisgsi.dolbaeb.me/storage/pixel/Pixel-17-lynx-17239458-17122026-AxisGSI.zip"}
+          - {name: lineage-24-ext4, url: "https://github.com/Mooments1/LineageOS_Trebledroid/releases/download/LineageOS_24.0-20261217/lineage-24.0-20261217-UNOFFICIAL-arm64_bvN4.img.xz", checksum: true}
+          - {name: lineage-24-erofs, url: "https://github.com/Mooments1/LineageOS_Trebledroid/releases/download/LineageOS_24.0-20261217/lineage-24.0-20261217-UNOFFICIAL-arm64_bvNE.img.xz", checksum: true}
     steps:
       - uses: actions/cache@v4
         id: rom
-        with: {path: rom.zip, key: rom-17239458, lookup-only: true}
+        with: {path: rom.zip, key: "${{ matrix.name }}", lookup-only: true}
       - if: steps.rom.outputs.cache-hit != 'true'
-        run: curl -sSfL --retry 3 -o rom.zip https://axisgsi.dolbaeb.me/storage/pixel/Pixel-17-lynx-17239458-17122026-AxisGSI.zip
+        run: |
+          curl -sSfL --retry 3 -o rom.zip "${{ matrix.url }}"
+          [ -z "${{ matrix.checksum }}" ] || echo "$(curl -sSfL --retry 3 "${{ matrix.url }}.sha256" | cut -c1-64)  rom.zip" | sha256sum -c
 
   # On an ARM64 computer: the app's own code imports a real GSI and starts it with the kernel and the vendor side of the APK. What
   # Android itself forbids an app does not show here.
@@ -173,7 +182,12 @@ jobs:
     strategy:
       fail-fast: false
       # What draws the ROM: the CPU inside it, or the computer's OpenGL ES outside it, as the phone's GPU would.
-      matrix: {graphics: [cpu, gpu]}
+      matrix:
+        include:
+          - {rom: rom-17239458, graphics: cpu}
+          - {rom: rom-17239458, graphics: gpu}
+          - {rom: lineage-24-ext4, graphics: cpu}
+          - {rom: lineage-24-erofs, graphics: gpu}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -184,14 +198,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with: {workspaces: rust}
       - uses: actions/cache/restore@v4
-        with: {path: rom.zip, key: rom-17239458, fail-on-cache-miss: true}
+        with: {path: rom.zip, key: "${{ matrix.rom }}", fail-on-cache-miss: true}
       - name: Build
         run: |
           (cd rust && cargo build --release); chmod +x programs/*
           if [ ${{ matrix.graphics }} = gpu ]; then sudo apt-get update -q > /dev/null; sudo apt-get install -y -q libvirglrenderer1 libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri > /dev/null; fi
       - name: Import
         run: |
-          mkdir -p data out; [ ${{ matrix.graphics }} = gpu ] || echo gpu=off > data/settings; df -h . | tail -1; free -m | sed -n 2p; nproc
+          mkdir -p data out; if xz -l rom.zip 2> /dev/null; then xz -dc -T0 rom.zip > rom.img && mv rom.img rom.zip; fi
+          [ ${{ matrix.graphics }} = gpu ] || echo gpu=off > data/settings; df -h . | tail -1; free -m | sed -n 2p; nproc
           ANDROGSI_DATA=$PWD/data rust/target/release/androgsi-cli import rom.zip 2> /dev/null | tail -n 12
       - name: Boot
         run: |
@@ -203,4 +218,4 @@ jobs:
           .github/pictures.sh out
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
-        with: {name: "test-${{ matrix.graphics }}", path: out}
+        with: {name: "test-${{ matrix.rom }}-${{ matrix.graphics }}", path: out}
