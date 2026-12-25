@@ -50,6 +50,7 @@ service vendor.keymint-rust /vendor/bin/hw/android.hardware.security.keymint-ser
     user nobody
     setenv LD_LIBRARY_PATH /vendor/lib64/androgsi
     setenv LD_PRELOAD libolder.so
+    stdio_to_kmsg
 
 service vendor.gatekeeper_default /vendor/bin/hw/android.hardware.gatekeeper-service.remote
     class early_hal
@@ -57,6 +58,7 @@ service vendor.gatekeeper_default /vendor/bin/hw/android.hardware.gatekeeper-ser
     group system
     setenv LD_LIBRARY_PATH /vendor/lib64/androgsi
     setenv LD_PRELOAD libolder.so
+    stdio_to_kmsg
 
 service vendor.audio-hal /vendor/bin/hw/android.hardware.audio.service
     class hal
@@ -64,6 +66,7 @@ service vendor.audio-hal /vendor/bin/hw/android.hardware.audio.service
     group audio media
     capabilities BLOCK_SUSPEND SYS_NICE
     onrestart restart audioserver
+    stdio_to_kmsg
 
 # The system's own log goes to the app, which keeps it for `Share the log`.
 service androgsi-log /system/bin/logcat -b main,system,crash -v tag -f /dev/ttyS1 ${ro.boot.androgsi.log:-*:W}
