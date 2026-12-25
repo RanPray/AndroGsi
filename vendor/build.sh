@@ -30,7 +30,8 @@ rm -rf apex/* lib lib64/modules lib64/egl/*_emulation.so bin/{boringssl_self_tes
     etc/boringssl* etc/fstab.* etc/config/emu_camera* etc/wifi etc/libnfc* priv-app framework overlay/{Cuttlefish*,cuttlefish_overlay_settings_provider.apk}
 # Hardware that this phone does not have.
 rm -f etc/permissions/android.hardware.{biometrics.face,fingerprint,bluetooth*,camera.*,consumerir,faketouch,identity_credential*,location.gps,reboot_escrow,sensor.*,telephony.*,usb.*,wifi*}.xml etc/permissions/{sample_camera_extensions,privapp-permissions-cuttlefish}.xml
-mkdir -p odm/{apex,app,bin,etc/init,firmware,framework,lib,lib64,overlay,priv-app,usr} lib
+# In a GSI, /odm is made of links into here; Cuttlefish links back.
+rm -rf odm; mkdir -p odm/{apex,app,bin,etc/init,firmware,framework,lib,lib64,overlay,priv-app,usr} lib
 
 p=build.prop
 sed -i -E '/^(ro\.build\.ab_update|ro\.virtual_ab|ro\.rebootescrow|vendor\.(ser\.)?bt|ro\.vendor\.(virtwifi|wifi|fingerprint_virtual|hwcomposer)|wifi\.|wlan\.|persist\.sys\.zram|ro\.oem_unlock|ro\.boot\.dynamic|ro\.crypto\.metadata|ro\.zygote|ro\.bionic\.2nd|dalvik\.vm\.isa\.arm\.|ro\.incremental|ro\.telephony|ro\.cdma|ro\.com\.android\.dataroaming)/d' $p
