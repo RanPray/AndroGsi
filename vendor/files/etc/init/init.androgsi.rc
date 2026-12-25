@@ -8,7 +8,9 @@ on early-init
     setprop ro.hardware.egl ${ro.boot.hardware.egl:-angle}
     setprop ro.hardware.vulkan ${ro.boot.hardware.vulkan:-pastel}
     setprop ro.hardware.gralloc minigbm
-    setprop ro.hardware.hwcomposer drm
+    setprop ro.hardware.hwcomposer ranchu
+    setprop ro.vendor.hwcomposer.mode client
+    setprop ro.vendor.hwcomposer.display_finder_mode drm
     setprop ro.opengles.version ${ro.boot.opengles.version:-196608}
     setprop ro.cpuvulkan.version ${ro.boot.cpuvulkan.version:-4206592}
     setprop debug.sf.vsync_reactor_ignore_present_fences true
@@ -41,6 +43,25 @@ on late-fs
 
 on post-fs-data
     mkdir /data/vendor/radio 0777 system system
+
+# Keys and the lock in software. Nothing here is a safe place for secrets.
+service vendor.keymint-rust /vendor/bin/hw/android.hardware.security.keymint-service.rust
+    class early_hal
+    user nobody
+    setenv LD_LIBRARY_PATH /vendor/lib64/androgsi
+
+service vendor.gatekeeper_default /vendor/bin/hw/android.hardware.gatekeeper-service.remote
+    class early_hal
+    user system
+    group system
+    setenv LD_LIBRARY_PATH /vendor/lib64/androgsi
+
+service vendor.audio-hal /vendor/bin/hw/android.hardware.audio.service
+    class hal
+    user audioserver
+    group audio media
+    capabilities BLOCK_SUSPEND SYS_NICE
+    onrestart restart audioserver
 
 # The system's own log goes to the app, which keeps it for `Share the log`.
 service androgsi-log /system/bin/logcat -b main,system,crash -v tag -f /dev/ttyS1 ${ro.boot.androgsi.log:-*:W}

@@ -88,7 +88,7 @@ jobs:
         run: |
           rustup target add aarch64-unknown-linux-musl; (cd guest && cargo build --release --target aarch64-unknown-linux-musl)
           sudo apt-get update -q > /dev/null; sudo apt-get install -y -q erofs-utils android-sdk-libsparse-utils attr cpio > /dev/null
-          sudo vendor/build.sh vendor/out
+          NDK=$(ls -d "$ANDROID_HOME"/ndk/*/ | sort -V | tail -1); sudo NDK="${NDK%/}" vendor/build.sh vendor/out
       - uses: actions/upload-artifact@v4
         with: {name: vendor, path: vendor/out}
 
