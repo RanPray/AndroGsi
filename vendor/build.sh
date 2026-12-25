@@ -43,6 +43,9 @@ ro.radio.noril=true
 persist.sys.zram_enabled=0
 ro.crypto.state=unencrypted
 ro.zygote=zygote64
+dalvik.vm.dex2oat64.enabled=true
+pm.dexopt.first-boot=skip
+ro.setupwizard.mode=DISABLED
 P
 
 # Later programs in the place of the old, under the old names, which the policy knows, and with their own libraries.
