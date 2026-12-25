@@ -1,7 +1,7 @@
 [
   {"rom": "rom-17239458", "graphics": "cpu"},
   {"rom": "lineage-24", "graphics": "gpu", "url": "https://github.com/Mooments1/LineageOS_Trebledroid/releases/download/LineageOS_24.0-20261217/lineage-24.0-20261217-UNOFFICIAL-arm64_bvN4.img.xz"},
-  {"rom": "lineage-24", "graphics": "gpu", "args": "stubs=1", "url": "https://github.com/Mooments1/LineageOS_Trebledroid/releases/download/LineageOS_24.0-20261217/lineage-24.0-20261217-UNOFFICIAL-arm64_bvN4.img.xz"},
+  {"rom": "lineage-24", "graphics": "gpu", "before": "51808214530", "url": "https://github.com/Mooments1/LineageOS_Trebledroid/releases/download/LineageOS_24.0-20261217/lineage-24.0-20261217-UNOFFICIAL-arm64_bvN4.img.xz"},
   {"rom": "rom-17239458", "graphics": "gpu"},
   {"rom": "oneui-7", "graphics": "cpu"},
   {"rom": "hyperos-4", "graphics": "cpu"},

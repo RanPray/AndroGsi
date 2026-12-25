@@ -183,11 +183,12 @@ jobs:
     if: ${{ !cancelled() && needs.kernel.result == 'success' && needs.vendor.result == 'success' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
+    permissions: {contents: read, actions: read} # to fetch an older run's kernel
     strategy:
       fail-fast: false
       # The GSIs of roms.json, `graphics` being what draws them: the CPU inside the system, or the computer's OpenGL ES outside it, as
       # the phone's GPU would. A push tries the first two; one whose message holds [all ROMs] tries every one,
-      # and [compare] the first and the third, which starts with a setting (`args`) and then without.
+      # and [compare] the first and the third, which starts with an older kernel (`before`) and then with this one.
       matrix: {include: "${{ fromJSON(needs.vendor.outputs.roms) }}"}
     steps:
       - uses: actions/checkout@v4
@@ -217,6 +218,7 @@ jobs:
           mkdir -p data out; [ ${{ matrix.graphics }} = gpu ] || echo gpu=off > data/settings; df -h . | tail -1; free -m | sed -n 2p; nproc
           ANDROGSI_DATA=$PWD/data rust/target/release/androgsi-cli import rom.zip 2> /dev/null | tail -n 12
       - name: Boot
+        env: {GH_TOKEN: "${{ github.token }}"}
         run: |
           export ANDROGSI_DATA=$PWD/data ANDROGSI_KERNEL=$PWD/programs EGL_PLATFORM=surfaceless LD_LIBRARY_PATH=$PWD/programs ANDROGSI_ARGS=androgsi.test
           curl -sSfL --retry 3 -o test.apk https://f-droid.org/F-Droid.apk
@@ -224,11 +226,11 @@ jobs:
             for o in ready "wait 60" "apk test.apk" "wait 30" "tap 477 1425" "wait 30" "swipe 360 1500 360 300" "wait 90" $(seq 20) end; do case "$o" in [0-9]*) printf "swipe 360 1300 360 500\nwait 1\nswipe 360 500 360 1300\nwait 1\n";; *) echo "$o";; esac; done |
               TZ=Asia/Jakarta timeout -s KILL 940 rust/target/release/androgsi-cli boot 900 "$1" > "$1/run.txt" 2>&1 || true
           }
-          # The same start with a setting of roms.json first, on the same computer: they differ too much to compare two.
-          if [ -n "${{ matrix.args }}" ]; then
-            mkdir before
-            ANDROGSI_ARGS="androgsi.test ${{ matrix.args }}" boot before
-            echo "====== with ${{ matrix.args }}"; grep -E '^(apk|stuck|androgsi:|INFO speed)|androgsi: (stage|busy|compiled)|Fatal signal' before/run.txt; echo "====== without"
+          # First with the kernel of an older run (roms.json), on the same computer: they differ too much to compare two.
+          if [ -n "${{ matrix.before }}" ]; then
+            mkdir before; cp -r programs older; rm older/lib{kernel,stub}.so; gh run download "${{ matrix.before }}" -n kernel -D k; cp k/lib{kernel,stub}.so older/; chmod +x older/*
+            ANDROGSI_KERNEL=$PWD/older boot before
+            echo "====== the kernel of run ${{ matrix.before }}"; grep -E '^(apk|stuck|androgsi:|INFO speed)|androgsi: (stage|busy|compiled)|Fatal signal' before/run.txt; echo "====== this one's"
             rm data/os/1/data.img data/os/1/metadata.img # as before its first start
           fi
           boot out
@@ -238,4 +240,4 @@ jobs:
           .github/pictures.sh out; [ -z "${BAD:-}" ]
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
-        with: {name: "test-${{ matrix.rom }}-${{ matrix.graphics }}${{ matrix.args && '-before' }}", path: out}
+        with: {name: "test-${{ matrix.rom }}-${{ matrix.graphics }}${{ matrix.before && '-compared' }}", path: out}

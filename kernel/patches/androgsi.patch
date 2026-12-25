@@ -526,7 +526,7 @@ index df602bfee..762c71d72 100644
  # Clang will call memset() from __builtin_alloca() when stack variable
  # initialization is enabled, which is used in stub_exe.c.
 diff --git a/arch/um/kernel/skas/mmu.c b/arch/um/kernel/skas/mmu.c
-index 2ef58ee9b..e618840ea 100644
+index 2ef58ee9b..d6869a41c 100644
 --- a/arch/um/kernel/skas/mmu.c
 +++ b/arch/um/kernel/skas/mmu.c
 @@ -5,6 +5,8 @@
@@ -538,7 +538,7 @@ index 2ef58ee9b..e618840ea 100644
  #include <linux/sched/signal.h>
  #include <linux/slab.h>
  
-@@ -12,32 +14,310 @@
+@@ -12,32 +14,325 @@
  #include <asm/pgalloc.h>
  #include <asm/sections.h>
  #include <asm/mmu_context.h>
@@ -564,25 +564,21 @@ index 2ef58ee9b..e618840ea 100644
 +static int stub_limit = STUB_MAX - 1;
 +
 +static int __init stub_limit_setup(char *arg)
- {
--	struct mm_context *ctx = container_of(mm_id, struct mm_context, id);
++{
 +	return get_option(&arg, &stub_limit) == 1 ? 0 : -EINVAL;
 +}
 +early_param("stubs", stub_limit_setup);
 +
 +/* The host thread that runs a program for this CPU, for the timer to stop. */
 +static DEFINE_PER_CPU(int, stub_running);
- 
--	return &ctx->turnstile;
++
 +static struct mm_id *stub_of(struct mm_context *ctx, int n)
 +{
 +	return n ? &ctx->more[n - 1] : &ctx->id;
- }
- 
--void enter_turnstile(struct mm_id *mm_id)
++}
++
 +static struct mm_id *try_stub(struct mm_context *ctx)
- {
--	mutex_lock(__get_turnstile(mm_id));
++{
 +	int run = smp_load_acquire(&ctx->stubs), i, n;
 +
 +	if (run > 1)
@@ -594,9 +590,8 @@ index 2ef58ee9b..e618840ea 100644
 +			return stub_of(ctx, n);
 +	}
 +	return NULL;
- }
- 
--void exit_turnstile(struct mm_id *mm_id)
++}
++
 +struct stub_waiter {
 +	struct list_head list;
 +	struct task_struct *task;
@@ -604,8 +599,7 @@ index 2ef58ee9b..e618840ea 100644
 +};
 +
 +static struct mm_id *get_stub(struct mm_context *ctx)
- {
--	mutex_unlock(__get_turnstile(mm_id));
++{
 +	struct mm_id *stub = try_stub(ctx);
 +	struct stub_waiter w = { .task = current };
 +
@@ -635,10 +629,12 @@ index 2ef58ee9b..e618840ea 100644
 + * that stops for an interrupt has it back before another one woke up.
 + */
 +static void put_stub(struct mm_context *ctx, struct mm_id *stub)
-+{
+ {
+-	struct mm_context *ctx = container_of(mm_id, struct mm_context, id);
 +	struct task_struct *task;
 +	struct stub_waiter *w;
-+
+ 
+-	return &ctx->turnstile;
 +	clear_bit_unlock(stub == &ctx->id ? 0 : stub - ctx->more + 1, &ctx->busy);
 +	smp_mb__after_atomic();
 +	if (list_empty_careful(&ctx->stub_wait))
@@ -669,7 +665,8 @@ index 2ef58ee9b..e618840ea 100644
 +	while (1) {
 +		stub = get_stub(ctx);
 +		this_cpu_write(stub_running, stub->pid);
-+		barrier();
++		/* Pairs with um_tlb_revoke(): it sees us, or we see what is to do. */
++		smp_mb();
 +		if (!(read_thread_flags() & (_TIF_NEED_RESCHED | _TIF_SIGPENDING |
 +					     _TIF_NOTIFY_SIGNAL | _TIF_NOTIFY_RESUME)))
 +			return stub;
@@ -682,10 +679,12 @@ index 2ef58ee9b..e618840ea 100644
 +{
 +	this_cpu_write(stub_running, 0);
 +	put_stub(&current->mm->context, stub);
-+}
-+
+ }
+ 
+-void enter_turnstile(struct mm_id *mm_id)
 +int is_current_stub(struct mm_id *stub)
-+{
+ {
+-	mutex_lock(__get_turnstile(mm_id));
 +	struct mm_context *ctx;
 +
 +	if (!current->mm)
@@ -693,11 +692,13 @@ index 2ef58ee9b..e618840ea 100644
 +	ctx = &current->mm->context;
 +	return stub == &ctx->id ||
 +	       (ctx->more && stub >= ctx->more && stub < ctx->more + STUB_MAX - 1);
-+}
-+
+ }
+ 
+-void exit_turnstile(struct mm_id *mm_id)
 +/* An interrupt: the program that runs on this CPU, if one does, stops. */
 +void alarm_stub(void)
-+{
+ {
+-	mutex_unlock(__get_turnstile(mm_id));
 +	int pid = this_cpu_read(stub_running);
 +
 +	if (pid > 0)
@@ -723,6 +724,16 @@ index 2ef58ee9b..e618840ea 100644
 +	ctx->queued = NULL;
 +}
 +
++static bool stub_runs(struct mm_context *ctx)
++{
++	int cpu, pid = READ_ONCE(ctx->id.pid);
++
++	for_each_online_cpu(cpu)
++		if (pid > 0 && READ_ONCE(per_cpu(stub_running, cpu)) == pid)
++			return true;
++	return false;
++}
++
 +/*
 + * Memory was taken away or protected. The CPUs that run the program now do not
 + * come here before their next system call or fault, so it is done for them,
@@ -741,8 +752,12 @@ index 2ef58ee9b..e618840ea 100644
 +		um_tlb_sync_with(mm, NULL);
 +		return;
 +	}
-+	/* Its only stub is running for another CPU, which has to do it. */
-+	while (READ_ONCE(ctx->busy) && READ_ONCE(ctx->id.pid) > 0) {
++	/*
++	 * Its only stub is running for another CPU, which has to do it. A thread
++	 * that has the stub and did not begin is no matter: it does it first. And
++	 * it may be waiting for this CPU.
++	 */
++	while (stub_runs(ctx)) {
 +		scoped_guard(spinlock_irqsave, &ctx->sync_tlb_lock) {
 +			if (!ctx->sync_tlb_range_to) {
 +				drain_stubs(ctx, NULL);
@@ -856,7 +871,7 @@ index 2ef58ee9b..e618840ea 100644
  }
  
  int init_new_context(struct task_struct *task, struct mm_struct *mm)
-@@ -46,7 +326,13 @@ int init_new_context(struct task_struct *task, struct mm_struct *mm)
+@@ -46,7 +341,13 @@ int init_new_context(struct task_struct *task, struct mm_struct *mm)
  	unsigned long stack = 0;
  	int ret = -ENOMEM;
  
@@ -871,7 +886,7 @@ index 2ef58ee9b..e618840ea 100644
  	spin_lock_init(&mm->context.sync_tlb_lock);
  
  	/*
-@@ -81,6 +367,7 @@ int init_new_context(struct task_struct *task, struct mm_struct *mm)
+@@ -81,6 +382,7 @@ int init_new_context(struct task_struct *task, struct mm_struct *mm)
  
  	/* Ensure the new MM is clean and nothing unwanted is mapped */
  	unmap(new_id, 0, STUB_START);
@@ -879,7 +894,7 @@ index 2ef58ee9b..e618840ea 100644
  
  	return 0;
  
-@@ -100,6 +387,7 @@ struct dying_stub {
+@@ -100,6 +402,7 @@ struct dying_stub {
  	struct list_head list;
  	int pid;
  	unsigned long stack;
@@ -887,7 +902,7 @@ index 2ef58ee9b..e618840ea 100644
  	int sock;
  };
  
-@@ -114,9 +402,7 @@ static void reap_dying_stub(pid_t pid)
+@@ -114,9 +417,7 @@ static void reap_dying_stub(pid_t pid)
  		if (d->pid != pid)
  			continue;
  		list_del(&d->list);
@@ -898,7 +913,7 @@ index 2ef58ee9b..e618840ea 100644
  		kfree(d);
  		return;
  	}
-@@ -169,6 +455,7 @@ void destroy_context(struct mm_struct *mm)
+@@ -169,6 +470,7 @@ void destroy_context(struct mm_struct *mm)
  		if (d) {
  			d->pid = mmu->id.pid;
  			d->stack = mmu->id.stack;
@@ -906,7 +921,7 @@ index 2ef58ee9b..e618840ea 100644
  			d->sock = mmu->id.sock;
  			scoped_guard(spinlock_irqsave, &mm_list_lock)
  				list_add(&d->list, &dying_stubs);
-@@ -184,10 +471,7 @@ void destroy_context(struct mm_struct *mm)
+@@ -184,10 +486,7 @@ void destroy_context(struct mm_struct *mm)
  		mmu->id.pid = -1;
  	}
  
@@ -918,7 +933,7 @@ index 2ef58ee9b..e618840ea 100644
  }
  
  static irqreturn_t mm_sigchld_irq(int irq, void* dev)
-@@ -215,13 +499,12 @@ static irqreturn_t mm_sigchld_irq(int irq, void* dev)
+@@ -215,13 +514,12 @@ static irqreturn_t mm_sigchld_irq(int irq, void* dev)
  		list_for_each_entry(mm_context, &mm_list, list) {
  			if (mm_context->id.pid == pid) {
  				struct stub_data *stub_data;
@@ -933,7 +948,7 @@ index 2ef58ee9b..e618840ea 100644
  				/*
  				 * Unconditional on purpose -- the waiter-bit
  				 * wake elision must never be used on this
-@@ -239,7 +522,12 @@ static irqreturn_t mm_sigchld_irq(int irq, void* dev)
+@@ -239,7 +537,12 @@ static irqreturn_t mm_sigchld_irq(int irq, void* dev)
  				 * spin existed; now the wake is the one kick
  				 * that works no matter where the waiter is.)
  				 */
