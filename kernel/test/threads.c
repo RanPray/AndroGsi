@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/mount.h>
 #include <sys/reboot.h>
@@ -102,6 +103,10 @@ int main(int argc, char **argv) {
     sigaction(SIGILL, &sa, 0);
     if (!sigsetjmp(out, 1)) unknown();
     CHECK(at == (void *)unknown, "an unknown instruction at %p, not %p", at, (void *)unknown);
+    // Android 16 asks a memfd what ashmem answered: its size.
+    int fd = memfd_create("a", MFD_ALLOW_SEALING);
+    CHECK(!ftruncate(fd, 4096) && ioctl(fd, _IO(0x77, 4)) == 4096, "a memfd has no size for ashmem");
+    CHECK(!ioctl(fd, _IOW(0x77, 5, unsigned long), PROT_READ) && ioctl(fd, _IO(0x77, 6)) == (PROT_READ | PROT_EXEC), "a memfd for reading can be written");
     printf(bad ? "threads: FAILED\n" : "threads: right\n");
     return bad;
 }

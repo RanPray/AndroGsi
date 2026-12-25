@@ -1397,6 +1397,25 @@ index bb764525e..8827b32ed 100644
  	} else {
  		printk(KERN_ERR "Attempted to relay unknown signal %d (si_code = %d) with errno %d\n",
  		       sig, code, err);
+diff --git a/arch/um/kernel/um_arch.c b/arch/um/kernel/um_arch.c
+index ad6c87d77..d51c982dd 100644
+--- a/arch/um/kernel/um_arch.c
++++ b/arch/um/kernel/um_arch.c
+@@ -398,6 +398,14 @@ int __init linux_main(int argc, char **argv, char **envp)
+ 		task_size = task_size & PUD_MASK;
+ 	}
+ 
++#ifdef CONFIG_UML_ARM64
++	/*
++	 * No more than Android has on phones, where addresses have 39 bits:
++	 * Xiaomi's libutils takes objects above that for damaged ones.
++	 */
++	task_size = min(task_size, (1UL << 39) - PUD_SIZE);
++#endif
++
+ 	/*
+ 	 * Every guest mapping is bounded by task_size, and task_size is derived
+ 	 * from where the *host* put this process's stack. When that derivation
 diff --git a/arch/um/os-Linux/internal.h b/arch/um/os-Linux/internal.h
 index bac9fcc8c..0837e819e 100644
 --- a/arch/um/os-Linux/internal.h
@@ -1952,6 +1971,57 @@ index 96217b993..cc6ee3c70 100644
  	if (info.jited_prog_len && ulen) {
  		if (bpf_dump_raw_ok(file->f_cred)) {
  			uinsns = u64_to_user_ptr(info.jited_prog_insns);
+diff --git a/mm/shmem.c b/mm/shmem.c
+index 848316eaa..5a843d84f 100644
+--- a/mm/shmem.c
++++ b/mm/shmem.c
+@@ -77,6 +77,7 @@ static struct vfsmount *shm_mnt __ro_after_init;
+ #include <linux/magic.h>
+ #include <linux/syscalls.h>
+ #include <linux/fcntl.h>
++#include <linux/memfd.h>
+ #include <uapi/linux/memfd.h>
+ #include <linux/rmap.h>
+ #include <linux/uuid.h>
+@@ -5173,7 +5174,38 @@ static const struct address_space_operations shmem_aops = {
+ 	.error_remove_folio = shmem_error_remove_folio,
+ };
+ 
++/*
++ * Android 16 takes a memfd for shared memory only where it answers what ashmem
++ * did, as the memfds of Android's own kernels do. Nothing here is ever purged.
++ */
++static long shmem_ashmem_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
++{
++	enum { NAME_LEN = 256 };
++	char name[NAME_LEN] = {};
++	int seals;
++
++	switch (cmd) {
++	case _IOR(0x77, 2, char[NAME_LEN]):	/* ASHMEM_GET_NAME */
++		strscpy(name, file->f_path.dentry->d_name.name, sizeof(name));
++		return copy_to_user((void __user *)arg, name, sizeof(name)) ? -EFAULT : 0;
++	case _IO(0x77, 4):			/* ASHMEM_GET_SIZE */
++		return i_size_read(file_inode(file));
++	case _IOW(0x77, 5, unsigned long):	/* ASHMEM_SET_PROT_MASK */
++		return arg & PROT_WRITE ? 0 : memfd_add_seals(file, F_SEAL_FUTURE_WRITE);
++	case _IO(0x77, 6):			/* ASHMEM_GET_PROT_MASK */
++		seals = memfd_get_seals(file);
++		return PROT_READ | PROT_EXEC | (seals > 0 && seals &
++			(F_SEAL_WRITE | F_SEAL_FUTURE_WRITE) ? 0 : PROT_WRITE);
++	case _IOW(0x77, 7, u64):		/* ASHMEM_PIN: it was not purged */
++	case _IOW(0x77, 8, u64):		/* ASHMEM_UNPIN */
++	case _IO(0x77, 9):			/* ASHMEM_GET_PIN_STATUS: pinned */
++		return 0;
++	}
++	return -ENOTTY;
++}
++
+ static const struct file_operations shmem_file_operations = {
++	.unlocked_ioctl	= shmem_ashmem_ioctl,
+ 	.mmap_prepare	= shmem_mmap_prepare,
+ 	.open		= shmem_file_open,
+ 	.get_unmapped_area = shmem_get_unmapped_area,
 diff --git a/mm/slub.c b/mm/slub.c
 index 544cff397..c9f8d2220 100644
 --- a/mm/slub.c

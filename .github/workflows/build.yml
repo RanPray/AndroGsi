@@ -80,8 +80,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: roms
-        run: echo "roms=$(jq -c "$ONLY" .github/roms.json)" >> "$GITHUB_OUTPUT"
-        env: {ONLY: "${{ contains(github.event.head_commit.message, '[all ROMs]') && '.' || contains(github.event.head_commit.message, '[compare]') && '[.[0,2]]' || '.[:2]' }}"}
+        run: |
+          named=$(grep -oP '(?<=\[test )[^]]+' <<< "$MESSAGE") && ONLY="map(select(.rom | test(\"$named\")))"
+          echo "roms=$(jq -c "$ONLY" .github/roms.json)" >> "$GITHUB_OUTPUT"
+        env: {MESSAGE: "${{ github.event.head_commit.message }}", ONLY: "${{ contains(github.event.head_commit.message, '[all ROMs]') && '.' || contains(github.event.head_commit.message, '[compare]') && '[.[0,2]]' || '.[:2]' }}"}
       - id: cache
         uses: actions/cache@v4
         with: {path: vendor/out, key: "vendor-${{ hashFiles('vendor/**', 'guest/**', 'mesa/*') }}-${{ needs.mesa.result }}"}
@@ -187,7 +189,7 @@ jobs:
     strategy:
       fail-fast: false
       # The GSIs of roms.json, `graphics` being what draws them: the CPU inside the system, or the computer's OpenGL ES outside it, as
-      # the phone's GPU would. A push tries the first two; one whose message holds [all ROMs] tries every one,
+      # the phone's GPU would. A push tries the first two; one whose message holds [all ROMs] tries every one, [test one|other] those,
       # and [compare] the first and the third, which starts with an older kernel (`before`) and then with this one.
       matrix: {include: "${{ fromJSON(needs.vendor.outputs.roms) }}"}
     steps:

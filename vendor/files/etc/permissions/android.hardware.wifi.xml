@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- There is no Wi-Fi card, but every phone has one: Samsung's system server ends without its Wi-Fi service, and Google's apps go on ending. -->
+<permissions>
+    <feature name="android.hardware.wifi" />
+</permissions>

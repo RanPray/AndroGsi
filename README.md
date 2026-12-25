@@ -20,8 +20,8 @@ It is the sibling of Androi, which does the same with iOS, and of AndroPC, which
 |---|---|
 | LineageOS 24 (Android 17) | Home screen, on the phone |
 | crDroid 13, Infinity X 4 (Android 17) | Home screen, on a computer |
-| AxisGSI Pixel (Android 17) | Boot animation, then the system server ends |
-| OneUI 7 (Android 15), Evolution X 11 (Android 16) | The key store ends |
+| AxisGSI Pixel (Android 17) | Lock screen, on a computer |
+| OneUI 7 (Android 15), HyperOS 4 (Android 17), Evolution X 11 (Android 16) | Being worked on |
 
 ## What a zip has to hold
 
