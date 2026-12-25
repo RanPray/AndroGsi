@@ -225,6 +225,20 @@ index 96217b993..cc6ee3c70 100644
  	if (info.jited_prog_len && ulen) {
  		if (bpf_dump_raw_ok(file->f_cred)) {
  			uinsns = u64_to_user_ptr(info.jited_prog_insns);
+diff --git a/mm/slub.c b/mm/slub.c
+index 544cff397..c9f8d2220 100644
+--- a/mm/slub.c
++++ b/mm/slub.c
+@@ -5469,7 +5469,8 @@ static void *__kmalloc_nolock_noprof(DECL_TOKEN_PARAMS(size, token), gfp_t gfp_f
+ 	s = kmalloc_slab(size, NULL, gfp_flags, PASS_TOKEN_PARAM(token),
+ 			 ac->alloc_flags);
+ 
+-	if (!(s->flags & __CMPXCHG_DOUBLE) && !kmem_cache_debug(s))
++	/* User-Mode Linux has no NMIs, so slab_lock() does there. */
++	if (!IS_ENABLED(CONFIG_UML) && !(s->flags & __CMPXCHG_DOUBLE) && !kmem_cache_debug(s))
+ 		/*
+ 		 * kmalloc_nolock() is not supported on architectures that
+ 		 * don't implement cmpxchg16b and thus need slab_lock()
 diff --git a/security/selinux/selinuxfs.c b/security/selinux/selinuxfs.c
 index c7d914769..1a14d0066 100644
 --- a/security/selinux/selinuxfs.c
