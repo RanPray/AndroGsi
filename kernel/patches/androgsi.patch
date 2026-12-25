@@ -31,6 +31,31 @@ index b9efdab28..1589c0f87 100644
  # Defined, not selected: these are per-architecture symbols with no central
  # definition, exactly as arch/x86/um/Kconfig defines GENERIC_HWEIGHT.
  config GENERIC_HWEIGHT
+diff --git a/arch/arm64/um/shared/sysdep/faultinfo.h b/arch/arm64/um/shared/sysdep/faultinfo.h
+index 21522b461..7b1e935a4 100644
+--- a/arch/arm64/um/shared/sysdep/faultinfo.h
++++ b/arch/arm64/um/shared/sysdep/faultinfo.h
+@@ -23,6 +23,8 @@
+ #define UM_ESR_EC_DABT_LOW	0x24
+ #define UM_ESR_EC_DABT_CUR	0x25
+ #define UM_ESR_WNR		(1UL << 6)
++/* Cache maintenance: WnR is always set then, but nothing is written. */
++#define UM_ESR_CM		(1UL << 8)
+ 
+ struct faultinfo {
+ 	int is_write;
+diff --git a/arch/arm64/um/shared/sysdep/mcontext.h b/arch/arm64/um/shared/sysdep/mcontext.h
+index 6388514ef..ff61204fd 100644
+--- a/arch/arm64/um/shared/sysdep/mcontext.h
++++ b/arch/arm64/um/shared/sysdep/mcontext.h
+@@ -72,6 +72,7 @@ static inline unsigned long um_mc_find_esr(mcontext_t *mc)
+ 		(fi).addr = (unsigned long)(mc)->fault_address;		\
+ 		(fi).esr = (unsigned int)__esr;				\
+ 		(fi).is_write = !!(__esr & UM_ESR_WNR) &&		\
++			!(__esr & UM_ESR_CM) &&				\
+ 			(UM_ESR_EC(__esr) == UM_ESR_EC_DABT_LOW ||	\
+ 			 UM_ESR_EC(__esr) == UM_ESR_EC_DABT_CUR);	\
+ 	} while (0)
 diff --git a/arch/um/drivers/stdio_console.c b/arch/um/drivers/stdio_console.c
 index 1c239737d..16f358916 100644
 --- a/arch/um/drivers/stdio_console.c

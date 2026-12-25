@@ -10,6 +10,9 @@ get() { curl -sSfL --retry 3 -o "$1" "$2"; echo "$3  $1" | sha256sum -c -; mkdir
 get epoxy.tar.gz $U/libe/libepoxy/libepoxy_1.5.10.orig.tar.gz a7ced37f4102b745ac86d6a70a9da399cc139ff168ba6b8002b4d8d43c900c15 epoxy
 get virgl.tar.bz2 $U/v/virglrenderer/virglrenderer_1.0.0.orig.tar.bz2 b27b9b84c3a9ab62f87152e624914f150c6e582d0798b06d80d91e4a8aab3705 virgl
 
+# Blending with two colours of one shader: Adreno's OpenGL ES says it can, and then refuses the program. Without it Mesa offers it to no one.
+sed -i 's/FEAT(dual_src_blend, 33, UNAVAIL,  "GL_ARB_blend_func_extended", "GL_EXT_blend_func_extended" )/FEAT(dual_src_blend, 33, UNAVAIL,  "GL_ARB_blend_func_extended" )/' virgl/src/vrend_renderer.c
+grep -q 'FEAT(dual_src_blend, 33, UNAVAIL,  "GL_ARB_blend_func_extended" )' virgl/src/vrend_renderer.c
 run() { "$@" > step.log 2>&1 || { tail -n 60 step.log; exit 1; }; }
 # For the test on a computer, which has its own libepoxy: the same library with the same settings.
 if [ "${2:-}" = here ]; then

@@ -267,7 +267,7 @@ impl Ui {
             Action::Back => self.go(Screen::Main, self.tab),
             Action::ShareLog => {
                 #[cfg(target_os = "android")]
-                crate::android::share_text(&self.log.join("\n"));
+                crate::android::share_logs(&crate::logs::device(&self.gpu).join("\n"));
             }
             Action::No => { self.confirm = None; self.dlg.set(0.0); }
             Action::Yes => {
@@ -535,7 +535,7 @@ impl Ui {
         let c = rgba(GREEN, 1.0 - 0.5 * self.down(Action::Back).clamp(0.0, 1.0));
         d.text(Layer::Scene, x + 8.0, y + 1.0, 17.0, FontW::Medium, c, tr!("Back"));
         self.hit(x, y - 10.0, 120.0, 44.0, Action::Back);
-        let y = self.title(d, y + 34.0, tr!("Share the log"), tr!("This is all that is sent. None of your files are in it."));
+        let y = self.title(d, y + 34.0, tr!("Share the log"), tr!("One zip with these logs in full is sent. None of your files are in it."));
         self.button(d, x, y, w, 46.0, tr!("Share"), "share-2", GREEN, 0x06140C, Action::ShareLog);
         let cols = ((w - 16.0) / d.measure(8.5, FontW::Mono, "0")) as usize;
         let mut ry = y + 62.0;

@@ -125,12 +125,7 @@ public class MainActivity extends NativeActivity {
         Runtime.getRuntime().exit(0);
     }
 
-    public void shareText(String text) {
-        runOnUiThread(() -> {
-            Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
-            try { startActivity(Intent.createChooser(i, "AndroGsi")); } catch (Exception ignored) { }
-        });
-    }
+    public void shareLogs(String device) { LogShare.shareAsync(this, device); }
 
     public String phone() { return "Android " + Build.VERSION.RELEASE + ", " + Build.MANUFACTURER + " " + Build.MODEL; }
 

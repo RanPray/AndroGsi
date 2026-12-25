@@ -153,6 +153,8 @@ fn run(os: &Path, name: &str, (w, h): (u32, u32), density: u32) -> io::Result<()
             last = std::time::Instant::now();
         }
     });
+    // The start before this one stays: it is often the one that went wrong.
+    for f in ["console", "system"] { let _ = std::fs::rename(crate::data_dir().join(format!("{f}.log")), crate::data_dir().join(format!("{f}.prev.log"))); }
     std::thread::spawn(move || listen(log, "system.log", "· "));
     std::thread::spawn(move || {
         listen(ours, "console.log", "");

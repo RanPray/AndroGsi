@@ -66,7 +66,8 @@ pub fn open_uri(uri: &str) -> Option<std::fs::File> {
 pub fn keep(what: &str) { call(jni_str!("keep"), what); }
 pub fn to_back() { call(jni_str!("toBack"), ""); }
 pub fn restart() { call(jni_str!("restart"), ""); }
-pub fn share_text(t: &str) { call(jni_str!("shareText"), t); }
+/// One ZIP with the logs in full (LogShare.java); `device` goes in as a text of its own.
+pub fn share_logs(device: &str) { call(jni_str!("shareLogs"), device); }
 pub fn sdk() -> i32 { with_env(|env, _| env.get_static_field(jni_str!("android/os/Build$VERSION"), jni_str!("SDK_INT"), jni_sig!("I"))?.i()).unwrap_or(0) }
 /// "Android 16, Xiaomi 25010PN30G".
 pub fn phone() -> String { get(jni_str!("phone")) }

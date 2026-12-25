@@ -106,6 +106,7 @@ AndroGsi is GPL-3.0, see [LICENSE](LICENSE). Copyright (C) 2026 RanPray and the 
 | Kernel | [Linux](https://kernel.org), and its User-Mode port to ARM64, [linux-um-arm64](https://github.com/ProSteve123GH/linux-um-arm64) | GPL-2.0. A program of its own; its source is the commit named in `kernel/build.sh` plus `kernel/patches` |
 | virglrenderer, the ROM's OpenGL on the phone's GPU | [virglrenderer](https://gitlab.freedesktop.org/virgl/virglrenderer) and [libepoxy](https://github.com/anholt/libepoxy) | MIT. Notices are in the APK, `assets/gpu-licenses.txt` |
 | Liquid Glass lens (`rust/src/shaders/glass.wgsl`) | [Liquid-Glass-Android](https://github.com/QWEA0/Liquid-Glass-Android), ported from AGSL | MIT, Copyright (c) 2025-2026 pandadog |
+| Share the log (`LogShare.java`, `LogProvider.java`) | Androi, adapted from [iDroid](https://github.com/tiann/iDroid) | GPL-3.0 |
 | Glass press motion (`rust/src/draw.rs`) | Glasmio | Apache-2.0, `licenses/Glasmio-LICENSE.txt` |
 | Inter, JetBrains Mono | Their project authors | SIL OFL 1.1, beside the fonts |
 | Icons | Lucide | ISC, beside the icons |

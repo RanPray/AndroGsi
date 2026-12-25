@@ -41,5 +41,12 @@
             android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Imports a system image the user picked, and runs the system in it" />
         </service>
+
+        <!-- Hands the ZIP of the logs to the app that was picked (LogShare). -->
+        <provider
+            android:name=".LogProvider"
+            android:authorities="com.androgsi.logs"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

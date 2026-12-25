@@ -34,15 +34,22 @@ impl log::Log for Logger {
     fn flush(&self) {}
 }
 
-/// What Share logs sends, line by line: the phone, then the logs of the last import, the last start and the app. No file of the
-/// user's is in it. Each part is cut to its end, or a share sheet refuses it.
-pub fn collect(gpu: &str) -> Vec<String> {
+/// What the phone is, and the lines of the last import: the first text in the ZIP that is shared.
+pub fn device(gpu: &str) -> Vec<String> {
     let mut out = vec![format!("AndroGsi {} ({})", crate::VERSION, crate::build())];
     #[cfg(target_os = "android")]
     out.push(crate::android::phone());
     out.extend(crate::androbios::checks(gpu).into_iter().map(|c| format!("{}: {}", c.id, c.value)));
+    let import = crate::system::LINES.lock().unwrap();
+    if !import.is_empty() { out.extend([String::new(), "== import ==".into()]); out.extend_from_slice(&import); }
+    out
+}
+
+/// What Share the log shows: that text and the end of each log. The ZIP holds the logs in full. No file of the user's is in it.
+pub fn collect(gpu: &str) -> Vec<String> {
+    let mut out = device(gpu);
     let file = |n: &str| std::fs::read(crate::data_dir().join(n)).map(|b| String::from_utf8_lossy(&b).lines().map(String::from).collect()).unwrap_or_default();
-    let parts: [(&str, Vec<String>); 5] = [("import", crate::system::LINES.lock().unwrap().clone()), ("console.log", file("console.log")), ("system.log", file("system.log")), ("androgsi.log", file("androgsi.log")), ("androgsi.prev.log", file("androgsi.prev.log"))];
+    let parts: [(&str, Vec<String>); 4] = [("console.log", file("console.log")), ("system.log", file("system.log")), ("androgsi.log", file("androgsi.log")), ("androgsi.prev.log", file("androgsi.prev.log"))];
     for (name, lines) in parts {
         if lines.is_empty() { continue; }
         out.push(String::new());

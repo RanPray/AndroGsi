@@ -36,7 +36,7 @@ Language
 Watch the start
 Share the log
 Back
-This is all that is sent. None of your files are in it.
+One zip with these logs in full is sent. None of your files are in it.
 Share
 Kernel
 System

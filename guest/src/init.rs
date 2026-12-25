@@ -35,6 +35,29 @@ fn image(name: &str, to: &str) {
     die(&format!("mount {from} on {to}"))
 }
 
+/// For the test on a computer: what a just-in-time compiler does to its fresh code. Many computers' CPUs need none of it, so their
+/// compilers skip it, while most phones' need it: a page that is there for reading and running only, not touched before, is flushed.
+fn fresh_code() {
+    let how = unsafe {
+        let child = libc::fork();
+        if child == 0 {
+            let f = libc::memfd_create(c"code".as_ptr(), 0);
+            let ret = 0xd65f03c0u32;
+            if libc::write(f, (&raw const ret).cast(), 4) != 4 { libc::_exit(1); }
+            let p = libc::mmap(std::ptr::null_mut(), 4096, libc::PROT_READ | libc::PROT_EXEC, libc::MAP_SHARED, f, 0);
+            if p == libc::MAP_FAILED { libc::_exit(2); }
+            #[cfg(target_arch = "aarch64")]
+            std::arch::asm!("dc cvau, {0}", "dsb ish", "ic ivau, {0}", "dsb ish", "isb", in(reg) p);
+            std::mem::transmute::<*mut libc::c_void, extern "C" fn()>(p)();
+            libc::_exit(0);
+        }
+        let mut s = 0;
+        libc::waitpid(child, &mut s, 0);
+        s
+    };
+    say(&if how == 0 { "fresh code: right".to_string() } else { format!("fresh code: FAILED, {how:#x}") });
+}
+
 fn main() {
     // What AOSP's first stage sets up (system/core/init/first_stage_init.cpp), in its order and with its permissions.
     unsafe { libc::umask(0); }
@@ -45,6 +68,7 @@ fn main() {
     for d in ["/dev/pts", "/dev/socket", "/dev/dm-user"] { dir(d, 0o755); }
     must("devpts", "/dev/pts", "devpts", 0, "");
     must("proc", "/proc", "proc", 0, "hidepid=2,gid=3009");
+    if fs::read_to_string("/proc/cmdline").is_ok_and(|l| l.contains("androgsi.test")) { fresh_code(); }
     let _ = fs::set_permissions("/proc/cmdline", fs::Permissions::from_mode(0o440));
     must("sysfs", "/sys", "sysfs", 0, "");
     if !mount("selinuxfs", "/sys/fs/selinux", "selinuxfs", 0, "") { say("no SELinux in this kernel"); }
