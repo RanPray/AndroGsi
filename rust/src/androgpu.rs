@@ -198,7 +198,12 @@ impl Gpu {
         const PARAMETER: (u32, Vec<u8>) = (0x1205, vec![]);
         let v = self.virgl.as_ref().unwrap();
         let context = b.get(16..20).map_or(0, |c| u32::from_le_bytes(c.try_into().unwrap()));
-        let done = |ok| if ok { OK } else { log::warn!("androgpu: command {t:#x} failed"); PARAMETER };
+        let done = |ok| if ok { OK } else {
+            // A drawing that went wrong fails with every command after it: the first ones say enough.
+            static FAILED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            if FAILED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 20 { log::warn!("androgpu: command {t:#x} failed"); }
+            PARAMETER
+        };
         match t {
             0x108 => {
                 let set = n(0) + 1; // the first is OpenGL's old set, the second its new one
