@@ -57,8 +57,12 @@ impl Screen {
 }
 
 /// `px` only without virgl, which keeps pictures on the GPU; `iov` only with it: where `backing` lies in this process.
+/// `red`: red comes first, as Android has it. The screen has blue first.
 #[derive(Default)]
-struct Resource { w: u32, h: u32, px: Vec<u8>, backing: Vec<(u64, u32)>, iov: Box<[Iov]> }
+struct Resource { w: u32, h: u32, red: bool, px: Vec<u8>, backing: Vec<(u64, u32)>, iov: Box<[Iov]> }
+
+/// The formats R8G8B8A8, R8G8B8X8 and the first as sRGB.
+fn red_first(format: u32) -> bool { matches!(format, 67 | 134 | 104) }
 
 pub struct Gpu {
     w: u32,
@@ -97,7 +101,7 @@ impl Gpu {
                 let (w, h) = (n(2), n(3));
                 // Formats 1 to 4 are the 32-bit ones Linux uses; others would show wrong colours, not fail.
                 if w == 0 || h == 0 || w > 8192 || h > 8192 { return PARAMETER; }
-                let mut r = Resource { w, h, ..Default::default() };
+                let mut r = Resource { w, h, red: red_first(n(1)), ..Default::default() };
                 // Target 2 is a flat picture, bind 2 something to draw on, flag 1 has the first row on top.
                 if let Some(v) = &self.virgl { if !v.create([n(0), 2, n(1), 2, w, h, 1, 1, 0, 0, 1]) { return PARAMETER; } } else { r.px = vec![0; (w * h * 4) as usize]; }
                 self.resources.insert(n(0), r);
@@ -131,7 +135,9 @@ impl Gpu {
                 for row in y0..y1 {
                     let from = (((row - top) * wide + x0 - left) * 4) as usize..(((row - top) * wide + x1 - left) * 4) as usize;
                     let to = (((row - py) * pw + x0 - px) * 4) as usize;
-                    s.px[to..to + from.len()].copy_from_slice(&all[from]);
+                    let to = to..to + from.len();
+                    s.px[to.clone()].copy_from_slice(&all[from]);
+                    if r.red { for p in s.px[to].chunks_exact_mut(4) { p.swap(0, 2); } }
                 }
                 let (a, b) = (y0 - py, y1 - py);
                 s.dirty = Some(s.dirty.map_or((a, b), |(c, d)| (c.min(a), d.max(b))));
@@ -215,7 +221,7 @@ impl Gpu {
             0x202 | 0x203 => { v.link(context, n(0), t == 0x202); OK }
             0x204 => {
                 if self.resources.contains_key(&n(0)) || !v.create(std::array::from_fn(n)) { return done(false); }
-                self.resources.insert(n(0), Resource { w: n(4), h: n(5), ..Default::default() });
+                self.resources.insert(n(0), Resource { w: n(4), h: n(5), red: red_first(n(2)), ..Default::default() });
                 OK
             }
             0x205 | 0x206 => done(self.resources.contains_key(&n(8)) && v.transfer(t == 0x205, n(8), context, n(9), (n(10), n(11)), std::array::from_fn(n), n(6) as u64 | (n(7) as u64) << 32)),
@@ -272,6 +278,13 @@ mod tests {
         assert_eq!(g.command(&c(0x104, &[0, 0, 8, 6, 7]), &m).0, 0x1100);
         let s = SCREEN.lock().unwrap();
         assert_eq!((s.w, s.h, s.px[0], s.px[3 * 32], s.dirty), (8, 4, 1, 4, Some((0, 4))));
+        drop(s);
+        // Android's order, red first.
+        assert_eq!(g.command(&c(0x101, &[8, 67, 8, 4]), &m).0, 0x1100);
+        g.resources.get_mut(&8).unwrap().px = [1, 2, 3, 4].repeat(8 * 4);
+        g.command(&c(0x103, &[0, 0, 8, 4, 0, 8]), &m);
+        g.command(&c(0x104, &[0, 0, 8, 4, 8]), &m);
+        assert_eq!(SCREEN.lock().unwrap().px[..4], [3, 2, 1, 4]);
         assert_eq!(g.command(&c(0x103, &[0, 0, 9, 4, 0, 7]), &m).0, 0x1205);
     }
     #[test]
