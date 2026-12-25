@@ -26,6 +26,7 @@ keep='allocator|android.hardware.authsecret-service.example|android.hardware.drm
 ls etc/init | grep -vxE "($keep)\.rc" | sed 's|^|etc/init/|' | xargs rm -rf
 ls bin/hw | grep -vE 'allocator|authsecret|clearkey|composer3|health-service|input.processor|lights|memtrack|power|thermal|vibrator|keymint|gatekeeper' | sed 's|^|bin/hw/|' | xargs rm -f
 ls etc/vintf/manifest | grep -E 'boot|cas-|confirmation|gatekeeper|identity|\.ir-|neural|oemlock|radio|usb|wifi|bluetooth|contexthub|dumpstate|face-|fingerprint|gnss|health.storage|nfc|nlinter|rebootescrow|sensors|tetheroff|uwb' | sed 's|^|etc/vintf/manifest/|' | xargs rm -f
+rm -f lib64/hw/{vulkan.ranchu,android.hardware.radio-library.compat,audio.bluetooth.default,gralloc.default,local_time.default,power.default,vibrator.default,consumerir.default}.so
 rm -rf apex/* lib lib64/modules lib64/egl/*_emulation.so bin/{boringssl_self_test*,bt_vhci_forwarder,cuttlefish_sensor_injection,dlkm_loader,gpu_counter_producer,init.wifi,mac80211_create_radios,rename_netiface,setup_wifi,socket_vsock_proxy,suspend_blocker,vsoc_input_service} \
     etc/boringssl* etc/fstab.* etc/config/emu_camera* etc/wifi etc/libnfc* priv-app framework overlay/{Cuttlefish*,cuttlefish_overlay_settings_provider.apk}
 # Hardware that this phone does not have.
@@ -65,8 +66,8 @@ setfattr -h -n security.selinux -v u:object_r:hal_audio_default_exec:s0 bin/hw/a
 cp -r "$HERE"/files/. .
 install -m 755 "$HERE/../guest/target/aarch64-unknown-linux-musl/release/agent" bin/androgsi-agent
 # A driver for the graphics card, if it was built.
-if [ -d "$HERE/../mesa/out" ]; then rm -f lib64/egl/libGLES_mesa.so; cp "$HERE"/../mesa/out/egl/* lib64/egl/; cp "$HERE"/../mesa/out/*.so lib64/; fi
-cd ..; umount n
+if [ -d "$HERE/../mesa/out" ]; then rm -rf lib64/egl/libGLES_mesa.so lib64/dri; cp "$HERE"/../mesa/out/egl/* lib64/egl/; cp "$HERE"/../mesa/out/*.so lib64/; fi
+cd ..; umount n; python3 "$HERE/unused.py" v
 
 # The labels of the policy: every new file gets that of its folder's kind.
 label() { find "$1" -exec sh -c 'for f; do getfattr -h -n security.selinux "$f" > /dev/null 2>&1 || setfattr -h -n security.selinux -v "$0" "$f"; done' "$2" {} +; }
@@ -74,7 +75,7 @@ label v/etc u:object_r:vendor_configs_file:s0; label v/lib64 u:object_r:same_pro
 chown 0:2000 v/bin/androgsi-agent v/bin/hw/*; chmod 755 v/bin/hw/*; chown -R 0:0 v/etc/init v/etc/vintf v/etc/fstab.androgsi v/lib64
 chmod 644 v/etc/init/*.rc v/etc/vintf/manifest/*.xml v/etc/fstab.androgsi v/lib64/*.so v/lib64/androgsi/*.so
 (cd v; for d in bin bin/hw etc/init etc/vintf/manifest lib64/egl lib64/hw lib64/androgsi etc/permissions overlay; do echo "$d: $(ls $d | tr '\n' ' ')"; done; file bin/* bin/hw/* | grep 32-bit || true)
-mkfs.erofs -zlz4hc,12 -C65536 -T0 "$OUT/libvendor.so" v | tail -3
+mkfs.erofs -zlzma,109 -C1048576 -T0 "$OUT/libvendor.so" v | tail -3
 
 # /metadata as it is on a phone's first day: an empty ext4.
 truncate -s 32M metadata.img; mkfs.ext4 -q -F -O ^metadata_csum,^orphan_file metadata.img; gzip -9 -c metadata.img > "$OUT/libmetadata.so"
