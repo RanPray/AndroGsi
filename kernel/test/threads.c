@@ -46,6 +46,15 @@ static void *pages(void *a) {
     }
     return 0;
 }
+// Where an unknown instruction is, Android 17's compiled code has to be told.
+void unknown(void);
+#ifdef __aarch64__
+asm(".globl unknown\nunknown: udf #1");
+#else
+asm(".globl unknown\nunknown: ud2");
+#endif
+static void *at;
+static void illegal(int s, siginfo_t *i, void *u) { at = i->si_addr; siglongjmp(out, 1); }
 int main(int argc, char **argv) {
     setvbuf(stdout, 0, _IONBF, 0);
     if (getpid() == 1) { mount("proc", "/proc", "proc", 0, 0); if (fork()) { while (wait(0) > 0) ; reboot(RB_POWER_OFF); } }
@@ -89,6 +98,10 @@ int main(int argc, char **argv) {
     }
     stop = 1; for (int i = 0; i < 3; i++) pthread_join(t[i], 0);
     CHECK(!leaks, "%d of 200 forks saw the parent go on", leaks);
+    struct sigaction sa = {.sa_sigaction = illegal, .sa_flags = SA_SIGINFO};
+    sigaction(SIGILL, &sa, 0);
+    if (!sigsetjmp(out, 1)) unknown();
+    CHECK(at == (void *)unknown, "an unknown instruction at %p, not %p", at, (void *)unknown);
     printf(bad ? "threads: FAILED\n" : "threads: right\n");
     return bad;
 }

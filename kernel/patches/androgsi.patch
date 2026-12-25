@@ -1362,6 +1362,26 @@ index 1f175716b..54d0b1e96 100644
  		um_tlb_mark_sync(mm, vma->vm_start, vma->vm_end);
 +	um_tlb_revoke(mm);
  }
+diff --git a/arch/um/kernel/trap.c b/arch/um/kernel/trap.c
+index bb764525e..8827b32ed 100644
+--- a/arch/um/kernel/trap.c
++++ b/arch/um/kernel/trap.c
+@@ -690,7 +690,14 @@ void relay_signal(int sig, struct siginfo *si, struct uml_pt_regs *regs,
+ 	if ((err == 0) && (siginfo_layout(sig, code) == SIL_FAULT)) {
+ 		struct faultinfo *fi = UPT_FAULTINFO(regs);
+ 		current->thread.arch.faultinfo = *fi;
+-		force_sig_fault(sig, code, (void __user *)FAULT_ADDRESS(*fi));
++		/*
++		 * About an instruction, not about memory: the fault address is
++		 * that of an older fault. Android 17's compiled code leaves its
++		 * slow paths to its handler for SIGILL, which goes by this.
++		 */
++		force_sig_fault(sig, code, (void __user *)
++				(sig == SIGBUS || sig == SIGSEGV ?
++				 FAULT_ADDRESS(*fi) : UPT_IP(regs)));
+ 	} else {
+ 		printk(KERN_ERR "Attempted to relay unknown signal %d (si_code = %d) with errno %d\n",
+ 		       sig, code, err);
 diff --git a/arch/um/os-Linux/internal.h b/arch/um/os-Linux/internal.h
 index bac9fcc8c..0837e819e 100644
 --- a/arch/um/os-Linux/internal.h
