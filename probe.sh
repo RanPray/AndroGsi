@@ -1,4 +1,4 @@
-for r in eyzner/LineageOS-GSI Mooments1/LineageOS_Trebledroid TrebleDroid/treble_experimentations; do echo "== $r"; curl -sS "https://api.github.com/repos/$r/releases?per_page=3" | jq -r '.[]|.tag_name,(.assets[]|[.name,.size,.browser_download_url]|@tsv)'; done
-API=https://androidbuildinternal.googleapis.com/android/internal/build/v3
-for t in aosp_arm64-userdebug aosp_arm64-trunk_staging-userdebug aosp_arm64_only-userdebug aosp_arm64-user gsi_arm64-userdebug; do for b in aosp-android-latest-release aosp-main aosp-main-throttled aosp-gsi; do
- echo "== $b $t"; curl -sS -m 30 "$API/builds?branch=$b&target=$t&buildAttemptStatus=complete&buildType=submitted&maxResults=1&successful=true" | jq -c '.builds[0]|[.buildId,.releaseCandidateName,.creationTimestamp]' 2>/dev/null; done; done
+for b in aosp-android14-release aosp-android14-gsi aosp-android15-release aosp-android15-gsi aosp-android16-release aosp-android16-gsi aosp-android17-gsi aosp-android17-release aosp-android-latest-release aosp-main aosp-main-throttled aosp-android14-tests-release aosp-android15-tests-release; do
+ for t in aosp_cf_arm64_only_phone-userdebug aosp_cf_arm64_phone-userdebug aosp_arm64-userdebug; do
+  for v in "" -trunk_staging -bp1a -ap3a -ap2a -ap4a; do T=${t%-userdebug}$v-userdebug
+  r=$(curl -s -m 30 -o /dev/null -w '%{http_code} %{redirect_url}' "https://ci.android.com/builds/latest/branches/$b/targets/$T/view/BUILD_INFO"); case "$r" in 30*) echo "$b $T $r";; esac; done; done; done
