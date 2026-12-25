@@ -122,21 +122,28 @@ pub fn offered() -> bool { cfg!(not(target_os = "android")) || std::path::Path::
 /// There from the system's first commands until pictures were shown: a fault in the GPU's driver ends the whole app.
 fn trying() -> std::path::PathBuf { crate::data_dir().join("gpu-trying") }
 
+/// Whether the ROM may draw with it. Asked before a start, because the ROM is told which driver to use.
+pub fn usable() -> bool {
+    if !crate::settings::accelerated() || !offered() { return false; }
+    if trying().exists() {
+        log::error!("virgl: the app ended while it drew its first pictures the last time, so the CPU draws now. Settings can turn it on again");
+        crate::settings::set("gpu", "off");
+        let _ = std::fs::remove_file(trying());
+        return false;
+    }
+    let name = CString::new(library()).unwrap();
+    if unsafe { libc::dlopen(name.as_ptr(), libc::RTLD_NOW) }.is_null() { log::info!("virgl: not there, the system draws with the CPU"); return false; }
+    if EGL.get().is_none() { match Egl::open() { Some(e) => { let _ = EGL.set(e); } None => { log::error!("virgl: no OpenGL ES 3"); return false; } } }
+    true
+}
+
 impl Virgl {
-    /// On the thread that will make every other call.
+    /// On the thread that will make every other call, after `usable` said yes.
     pub fn start() -> Option<Virgl> {
-        if trying().exists() {
-            log::error!("virgl: the app ended while it drew its first pictures the last time, so the CPU draws now. Settings can turn it on again");
-            crate::settings::set("gpu", "off");
-            let _ = std::fs::remove_file(trying());
-            return None;
-        }
         let name = CString::new(library()).unwrap();
         unsafe {
             let lib = libc::dlopen(name.as_ptr(), libc::RTLD_NOW);
-            if lib.is_null() { log::info!("virgl: not there, the system draws with the CPU"); return None; }
             let api = Api::load(lib)?;
-            if EGL.get().is_none() { let _ = EGL.set(Egl::open().or_else(|| { log::error!("virgl: no OpenGL ES 3"); None })?); }
             type Log = unsafe extern "C" fn(unsafe extern "C" fn(c_int, *const c_char, *mut c_void), *mut c_void, *mut c_void);
             let log = libc::dlsym(lib, c"virgl_set_log_callback".as_ptr());
             if !log.is_null() { std::mem::transmute::<*mut c_void, Log>(log)(say, std::ptr::null_mut(), std::ptr::null_mut()); }

@@ -107,12 +107,12 @@ fn run(os: &Path, name: &str, (w, h): (u32, u32), density: u32) -> io::Result<()
     disks(os, &programs)?;
 
     // Relative names: the path of a Unix socket has room for 107 letters, and Android's folders are deep.
-    vhost::serve(&dir.join("gpu"), Box::new(androgpu::Gpu::new(w, h)))?;
+    let gpu = crate::virgl::usable();
+    vhost::serve(&dir.join("gpu"), Box::new(androgpu::Gpu::new(w, h, gpu)))?;
     vhost::serve(&dir.join("touch"), Box::new(input::Input::new(input::Kind::Touch, (w, h))?))?;
     vhost::serve(&dir.join("keyboard"), Box::new(input::Input::new(input::Kind::Keyboard, (w, h))?))?;
     vhost::serve(&dir.join("net"), Box::new(andronet::Card::new()?))?;
 
-    let gpu = crate::settings::accelerated() && crate::virgl::offered();
     say(format!("androgsi: the ROM draws with {}", if gpu { "the phone's GPU (virgl)" } else { "the CPU (SwiftShader)" }));
     let ((ours, theirs), (log, logs)) = (line()?, line()?);
     let real = |p: PathBuf| std::fs::canonicalize(p).map(|p| p.display().to_string());

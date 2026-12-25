@@ -67,6 +67,7 @@ pub struct Gpu {
     shown: u32,
     /// The part of it that is on the screen: a picture can be larger.
     part: [u32; 4],
+    gpu: bool,
     virgl: Option<Virgl>,
 }
 // Safety: the pointers in `iov` and in virgl are used on the device's thread alone, which `start` runs on.
@@ -75,7 +76,8 @@ unsafe impl Send for Gpu {}
 impl Drop for Gpu { fn drop(&mut self) { if let Some(v) = &self.virgl { for id in self.resources.keys() { v.free(*id); } } } }
 
 impl Gpu {
-    pub fn new(w: u32, h: u32) -> Self { *SCREEN.lock().unwrap() = Screen::default(); Gpu { w, h, resources: HashMap::new(), shown: 0, part: [0; 4], virgl: None } }
+    /// `gpu`: whether the ROM may draw with the phone's.
+    pub fn new(w: u32, h: u32, gpu: bool) -> Self { *SCREEN.lock().unwrap() = Screen::default(); Gpu { w, h, resources: HashMap::new(), shown: 0, part: [0; 4], gpu, virgl: None } }
 
     /// The number of the answer, and what follows its header.
     fn command(&mut self, b: &[u8], m: &Memory) -> (u32, Vec<u8>) {
@@ -237,7 +239,7 @@ fn gather(m: &Memory, pieces: &[(u64, u32)], mut at: u64, mut out: &mut [u8]) ->
 }
 
 impl Device for Gpu {
-    fn start(&mut self) { if crate::settings::accelerated() { self.virgl = Virgl::start(); } }
+    fn start(&mut self) { if self.gpu { self.virgl = Virgl::start(); } }
     fn queues(&self) -> usize { 2 }
     fn features(&self) -> u64 { self.virgl.is_some() as u64 }
     fn config(&self) -> Vec<u8> { [0u32, 0, 1, if self.virgl.is_some() { 2 } else { 0 }, 0].iter().flat_map(|v| v.to_le_bytes()).collect() }
@@ -258,7 +260,7 @@ mod tests {
     #[test]
     fn part_of_a_picture() {
         let c = |t: u32, n: &[u32]| { let mut b = vec![0u8; 24]; b[..4].copy_from_slice(&t.to_le_bytes()); b.extend(n.iter().flat_map(|v| v.to_le_bytes())); b };
-        let (mut g, m) = (Gpu::new(8, 4), Memory::default());
+        let (mut g, m) = (Gpu::new(8, 4, false), Memory::default());
         assert_eq!(g.command(&c(0x101, &[7, 1, 8, 6]), &m).0, 0x1100);
         g.resources.get_mut(&7).unwrap().px = (0..8 * 6 * 4).map(|i| (i / 32) as u8).collect(); // each row its number
         assert_eq!(g.command(&c(0x103, &[0, 1, 8, 4, 0, 7]), &m).0, 0x1100);
