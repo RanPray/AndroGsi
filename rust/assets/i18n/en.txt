@@ -13,7 +13,7 @@ Start
 Checking
 Unpacking
 Cancel
-A zip with an ARM64 GSI in it, for Android 17. Your phone's own system stays as it is.
+A zip with an ARM64 GSI in it, Android 14 or newer. Your phone's own system stays as it is.
 Imported and checked.
 Import zip
 Delete
@@ -83,4 +83,4 @@ The zip is damaged. Download it again.
 A ROM is running already
 This version of AndroGsi has no kernel
 This phone uses memory pages of 16 KB. A GSI needs a phone with 4 KB pages.
-This GSI is older than Android 17. AndroGsi starts Android 17 and newer for now.
+This GSI is older than Android 14. AndroGsi starts Android 14 and newer.

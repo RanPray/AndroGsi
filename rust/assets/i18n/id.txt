@@ -13,7 +13,7 @@ Nyalakan
 Memeriksa
 Membongkar
 Batal
-Zip berisi GSI ARM64 untuk Android 17. Sistem asli HP-mu tidak diubah.
+Zip berisi GSI ARM64 Android 14 atau lebih baru. Sistem asli HP-mu tidak diubah.
 Sudah di-import dan diperiksa.
 Import zip
 Hapus
@@ -83,4 +83,4 @@ Zip-nya rusak. Download ulang.
 Sudah ada ROM yang berjalan
 Versi AndroGsi ini tidak punya kernel
 HP ini memakai halaman memori 16 KB. GSI butuh HP dengan halaman 4 KB.
-GSI ini lebih lama dari Android 17. Untuk sekarang AndroGsi baru bisa menyalakan Android 17 ke atas.
+GSI ini lebih lama dari Android 14. Untuk sekarang AndroGsi baru bisa menyalakan Android 14 ke atas.
