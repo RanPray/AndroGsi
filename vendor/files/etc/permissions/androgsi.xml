@@ -11,5 +11,4 @@
     <unavailable-feature name="android.hardware.nfc" />
     <unavailable-feature name="android.hardware.fingerprint" />
     <unavailable-feature name="android.hardware.telephony" />
-    <unavailable-feature name="android.hardware.wifi" />
 </permissions>
