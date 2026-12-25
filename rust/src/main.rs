@@ -39,8 +39,12 @@ fn boot(seconds: u64, out: &std::path::Path) {
     std::thread::spawn(|| for l in std::io::stdin().lines().map_while(Result::ok) { order(&l); });
     let began = std::time::Instant::now();
     let (mut n, mut seen) = (0, 0);
+    let mut last = (String::new(), began);
     while began.elapsed().as_secs() < seconds && machine::state() == machine::State::On {
         std::thread::sleep(std::time::Duration::from_secs(5));
+        // A start that says nothing for so long is stuck.
+        let line = machine::CONSOLE.lock().unwrap().last().cloned().unwrap_or_default();
+        if line != last.0 { last = (line, std::time::Instant::now()); } else if machine::stage() != machine::HOME && last.1.elapsed().as_secs() > 90 { println!("stuck"); break; }
         let mut s = SCREEN.lock().unwrap();
         let whole = |s: &mut androgsi::androgpu::Screen| { let c = s.changed().is_some(); s.all(); s.changed().filter(|_| c) };
         if let Some((_, mut px)) = whole(&mut s) {

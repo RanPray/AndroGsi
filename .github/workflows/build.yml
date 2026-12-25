@@ -212,8 +212,8 @@ jobs:
           export ANDROGSI_DATA=$PWD/data ANDROGSI_KERNEL=$PWD/programs EGL_PLATFORM=surfaceless
           for o in ready "wait 20" "wait 5" "swipe 360 1500 360 300" "wait 25" end; do echo "$o"; done |
             timeout -s KILL 640 rust/target/release/androgsi-cli boot 600 out > out/run.txt 2>&1 || true
-          head -c 60000 out/run.txt; echo; echo ======; tail -n 150 out/run.txt; cp data/*.log out/
-          echo; echo ====== system.log; head -c 90000 out/system.log
+          head -c 400000 out/run.txt; echo; echo ======; tail -n 150 out/run.txt; cp data/*.log out/
+          echo; echo ====== system.log; head -c 400000 out/system.log
           .github/pictures.sh out
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
