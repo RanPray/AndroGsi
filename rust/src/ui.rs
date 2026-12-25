@@ -417,7 +417,7 @@ impl Ui {
         }
         let (icon, c, t) = match &phase {
             Phase::Failed(e) => ("circle-x", RED, i18n::translated(e).to_string()),
-            _ if self.oses.is_empty() => ("info", MUTED, tr!("A zip with an ARM64 GSI in it, for Android 17. Your phone's own system stays as it is.").to_string()),
+            _ if self.oses.is_empty() => ("info", MUTED, tr!("A zip with an ARM64 GSI in it, Android 14 or newer. Your phone's own system stays as it is.").to_string()),
             _ => ("circle-check", GREEN, tr!("Imported and checked.").to_string()),
         };
         let th = d.wrap(14.0, FontW::Medium, &t, w - 64.0).len() as f32 * 14.0 * 1.38;

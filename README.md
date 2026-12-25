@@ -19,7 +19,7 @@ It is the sibling of Androi, which does the same with iOS, and of AndroPC, which
 
 ## What a zip has to hold
 
-One `system.img` of a GSI for ARM64, raw or sparse, under any name that ends in `.img`. Android 17: the vendor side AndroGsi brings is of that version, and a GSI may be newer than it but not older. The zip's own `boot.img`, `vendor` or `odm` are not needed and not read.
+One `system.img` of a GSI for ARM64, raw or sparse, under any name that ends in `.img`. Android 14 or newer: the vendor side AndroGsi brings is of that version, and a GSI may be newer than it but not older. The zip's own `boot.img`, `vendor` or `odm` are not needed and not read.
 
 ## What the phone needs
 
