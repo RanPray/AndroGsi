@@ -272,7 +272,7 @@ impl Ui {
             Action::No => { self.confirm = None; self.dlg.set(0.0); }
             Action::Yes => {
                 match self.confirm.take() {
-                    Some(Confirm::Stop) => { machine::kill(); self.act(Action::Hide); }
+                    Some(Confirm::Stop) => { machine::stop(); self.act(Action::Hide); }
                     Some(Confirm::Remove) => if self.chosen < self.oses.len() { system::remove(&self.oses.remove(self.chosen).dir); self.chosen = self.oses.len().saturating_sub(1); },
                     None => {}
                 }

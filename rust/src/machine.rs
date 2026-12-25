@@ -219,6 +219,12 @@ fn plain(l: &str) -> String {
 pub fn replay(log: &str) { for l in log.lines() { look(l); CONSOLE.lock().unwrap().push(l.into()); } }
 
 /// Pulls the plug.
+/// The user's stop. The log otherwise ends as it does when Android ends the system.
+pub fn stop() {
+    say("androgsi: stopped from the app".into());
+    kill();
+}
+
 pub fn kill() { if let Some(g) = *GROUP.lock().unwrap() { unsafe { libc::kill(-g, libc::SIGKILL); } } }
 
 #[cfg(test)]

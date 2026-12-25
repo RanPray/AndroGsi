@@ -40,6 +40,7 @@ pub fn device(gpu: &str) -> Vec<String> {
     #[cfg(target_os = "android")]
     out.push(crate::android::phone());
     out.extend(crate::androbios::checks(gpu).into_iter().map(|c| format!("{}: {}", c.id, c.value)));
+    out.push(format!("Android may pause AndroGsi behind other apps: {}", crate::androbios::paused_behind()));
     let import = crate::system::LINES.lock().unwrap();
     if !import.is_empty() { out.extend([String::new(), "== import ==".into()]); out.extend_from_slice(&import); }
     out
