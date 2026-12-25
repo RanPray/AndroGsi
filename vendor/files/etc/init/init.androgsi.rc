@@ -42,6 +42,7 @@ on late-fs
     mount_all /vendor/etc/fstab.androgsi --late
 
 on post-fs-data
+    exec u:r:init:s0 root root -- /vendor/bin/androgsi-agent gpu-memory
     mkdir /data/vendor/radio 0777 system system
 
 # Keys and the lock in software. Nothing here is a safe place for secrets.
