@@ -60,7 +60,6 @@ CXX=$(echo "$NDK"/toolchains/llvm/prebuilt/*/bin)/aarch64-linux-android34-clang+
 readelf --dyn-syms -W bin/hw/*keymint* bin/hw/*gatekeeper* lib64/androgsi/*.so | grep -oE '[A-Za-z_]+@LIBBINDER_NDK3[5-9]' | sort | uniq -c
 echo 'extern "C" void AIBinder_Class_setTransactionCodeToFunctionNameMap(void*, const char**, unsigned long) {}' | "$CXX" -O2 -nostdlib++ -shared -x c++ -o lib64/androgsi/libolder.so -
 "$CXX" -O2 -static-libstdc++ -o bin/hw/android.hardware.audio.service "$HERE/audio.cpp"
-"${CXX%++}" -O2 -o bin/ask "$HERE/ask.c"; chmod 755 bin/ask; chown 0:2000 bin/ask
 setfattr -h -n security.selinux -v u:object_r:hal_audio_default_exec:s0 bin/hw/android.hardware.audio.service
 
 cp -r "$HERE"/files/. .

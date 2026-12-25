@@ -118,6 +118,26 @@ index 9f81af350..9ed39686b 100644
  	default DRM_FBDEV_EMULATION
  	select VT_HW_CONSOLE_BINDING
  	select CRC32
+diff --git a/fs/fs_struct.c b/fs/fs_struct.c
+index 34699f3b6..7ed825754 100644
+--- a/fs/fs_struct.c
++++ b/fs/fs_struct.c
+@@ -192,9 +192,12 @@ static inline void validate_fs_switch(struct fs_struct *old_fs)
+ 	/* @old_fs may be dangling but for comparison it's fine */
+ 	if (old_fs != userspace_init_fs)
+ 		return;
+-	pr_warn("VFS: Pid 1 stopped sharing filesystem state\n");
+-	set_fs_root(userspace_init_fs, &init_fs.root);
+-	set_fs_pwd(userspace_init_fs, &init_fs.root);
++	/*
++	 * Android's init does this on purpose, for its second mount namespace,
++	 * and its property service, a thread that shares the old state, goes on
++	 * with it. So the state keeps its root, as on the kernels before.
++	 */
++	pr_info("VFS: Pid 1 stopped sharing filesystem state\n");
+ }
+ 
+ struct fs_struct *switch_fs_struct(struct fs_struct *new_fs)
 diff --git a/init/version-timestamp.c b/init/version-timestamp.c
 index 375726e05..4a3f76561 100644
 --- a/init/version-timestamp.c
@@ -151,7 +171,7 @@ index 96217b993..cc6ee3c70 100644
  		if (bpf_dump_raw_ok(file->f_cred)) {
  			uinsns = u64_to_user_ptr(info.jited_prog_insns);
 diff --git a/security/selinux/selinuxfs.c b/security/selinux/selinuxfs.c
-index c7d914769..9dc9c40bc 100644
+index c7d914769..1a14d0066 100644
 --- a/security/selinux/selinuxfs.c
 +++ b/security/selinux/selinuxfs.c
 @@ -153,7 +153,13 @@ static ssize_t sel_write_enforce(struct file *file, const char __user *buf,
@@ -169,38 +189,3 @@ index c7d914769..9dc9c40bc 100644
  
  	old_value = enforcing_enabled();
  	if (new_value != old_value) {
-@@ -201,7 +207,7 @@ static ssize_t sel_read_handle_unknown(struct file *filp, char __user *buf,
- 	ino_t ino = file_inode(filp)->i_ino;
- 	int handle_unknown = (ino == SEL_REJECT_UNKNOWN) ?
- 		security_get_reject_unknown() :
--		!security_get_allow_unknown();
-+		!security_get_allow_unknown() && enforcing_enabled();
- 
- 	length = scnprintf(tmpbuf, TMPBUFLEN, "%d", handle_unknown);
- 	return simple_read_from_buffer(buf, count, ppos, tmpbuf, length);
-@@ -765,7 +771,11 @@ static ssize_t selinux_transaction_write(struct file *file, const char __user *b
- 	if (IS_ERR(data))
- 		return PTR_ERR(data);
- 
-+	char asked[120];
-+
-+	strscpy(asked, data, sizeof(asked));
- 	rv = write_op[ino](file, data, size);
-+	pr_info("SELinux: %s/%d asked %lu '%s': %zd '%.60s'\n", current->comm, current->pid, ino, asked, rv, rv > 0 ? data : "");
- 	if (rv > 0) {
- 		simple_transaction_set(file, rv);
- 		rv = size;
-diff --git a/security/selinux/ss/services.c b/security/selinux/ss/services.c
-index da77ad769..55ee6adba 100644
---- a/security/selinux/ss/services.c
-+++ b/security/selinux/ss/services.c
-@@ -1202,7 +1202,8 @@ void security_compute_av_user(u32 ssid,
- 	rcu_read_lock();
- 	policy = rcu_dereference(selinux_state.policy);
- 	avd_init(policy, avd);
--	if (!selinux_initialized())
-+	/* Programs that ask take a no for a no, permissive or not. */
-+	if (!selinux_initialized() || !enforcing_enabled())
- 		goto allow;
- 
- 	policydb = &policy->policydb;
