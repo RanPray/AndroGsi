@@ -46,6 +46,20 @@ index 1c239737d..16f358916 100644
  	err = register_lines(&driver, &console_ops, vts,
  					ARRAY_SIZE(vts));
  	if (err)
+diff --git a/arch/um/include/asm/processor-generic.h b/arch/um/include/asm/processor-generic.h
+index ee8e398f7..554509642 100644
+--- a/arch/um/include/asm/processor-generic.h
++++ b/arch/um/include/asm/processor-generic.h
+@@ -64,7 +64,8 @@ extern unsigned long stacksizelim;
+ /* This decides where the kernel will search for a free chunk of vm
+  * space during mmap's.
+  */
+-#define TASK_UNMAPPED_BASE	(0x40000000)
++/* Above 4 GB: Android's runtime wants the space below for itself. */
++#define TASK_UNMAPPED_BASE	PAGE_ALIGN(TASK_SIZE / 3)
+ 
+ extern void start_thread(struct pt_regs *regs, unsigned long entry, 
+ 			 unsigned long stack);
 diff --git a/arch/um/include/shared/as-layout.h b/arch/um/include/shared/as-layout.h
 index fcc3c3391..ec5c46d91 100644
 --- a/arch/um/include/shared/as-layout.h
