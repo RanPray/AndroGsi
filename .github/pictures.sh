@@ -1,4 +1,4 @@
 #!/bin/bash
-# pictures.sh <folder>: two pictures from the way and the last three of a start, as text in the log of the run.
+# pictures.sh <folder>: pictures of a start, up to its last one, as text in the log of the run.
 cd "$1"; L=(*.png); n=${#L[@]}; [ -f "${L[0]}" ] || exit 0
-for i in $(printf '%s\n' $((n / 4)) $((n / 2)) $((n > 14 ? n - 14 : 0)) $((n > 8 ? n - 8 : 0)) $((n - 1)) | sort -nu); do echo "PICTURE ${L[i]}"; base64 -w 4000 "${L[i]}"; echo "END PICTURE"; done
+for i in $(for b in 44 36 28 20 13 7 1; do [ $b -gt $n ] || echo $((n - b)); done | sort -nu); do echo "PICTURE ${L[i]}"; base64 -w 4000 "${L[i]}"; echo "END PICTURE"; done

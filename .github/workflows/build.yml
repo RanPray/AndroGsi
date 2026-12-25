@@ -213,8 +213,9 @@ jobs:
         run: |
           export ANDROGSI_DATA=$PWD/data ANDROGSI_KERNEL=$PWD/programs EGL_PLATFORM=surfaceless LD_LIBRARY_PATH=$PWD/programs
           curl -sSfL --retry 3 -o test.apk https://f-droid.org/F-Droid.apk
-          for o in ready "wait 40" "apk test.apk" "swipe 360 1500 360 300" "wait 40" end; do echo "$o"; done |
+          for o in ready "wait 60" "apk test.apk" "wait 30" "swipe 360 1500 360 300" "wait 60" end; do echo "$o"; done |
             timeout -s KILL 940 rust/target/release/androgsi-cli boot 900 out > out/run.txt 2>&1 || true
+          grep -E '^(apk|picture|stuck|androgsi:)|androgsi: stage|Fatal signal' out/run.txt; echo ======
           head -c 900000 out/run.txt; echo; echo ======; tail -n 150 out/run.txt; cp data/*.log out/
           echo; echo ====== system.log; tail -c 500000 out/system.log
           .github/pictures.sh out
