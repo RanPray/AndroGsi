@@ -1,6 +1,6 @@
 # AndroGsi's part of the start-up, in place of Cuttlefish's init.cutf_cvm.rc and init_graphics.vendor.rc.
 on early-init
-    exec u:r:init:s0 root root -- /vendor/bin/androgsi-agent ask
+    exec u:r:init:s0 root root -- /vendor/bin/ask
     # This kernel has no ashmem.
     setprop sys.use_memfd true
     # A phone's kernel stands between this one and the CPU: what waits for a reply here has to wait longer.
