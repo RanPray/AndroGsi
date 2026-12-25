@@ -1,7 +1,10 @@
-B=17174556; T=aosp_cf_arm64_phone-userdebug; F=aosp_cf_arm64_phone-img-$B.zip
-curl -sSfL -o cf.zip "https://ci.android.com/builds/submitted/$B/$T/latest/raw/$F"; ls -la cf.zip; mkdir cf; unzip -l cf.zip; unzip -o -q cf.zip super.img -d cf; rm cf.zip
-sudo apt-get install -y -q erofs-utils android-sdk-libsparse-utils lz4 > /dev/null 2>&1
-git fetch -q --depth 1 origin boot; git show FETCH_HEAD:vendor/lpunpack.py > /tmp/lpunpack.py
-cd cf; simg2img super.img s.raw && rm super.img; python3 /tmp/lpunpack.py s.raw . vendor odm; rm s.raw; file *.img
-for i in vendor odm; do mkdir m_$i; sudo mount -o ro,loop $i.img m_$i; echo "== files $i"; (cd m_$i; sudo find . \( -type f -o -type l \) -printf '%s %p %l\n' | sort -k2 | grep -v -E '\.ko$|/lib/|toybox|notice|usr/keylayout|toolbox'); done
-sudo bash -c 'for f in m_vendor/build.prop m_odm/etc/build.prop m_vendor/etc/init/*.rc m_vendor/etc/init/hw/*.rc m_vendor/ueventd.rc m_vendor/etc/ueventd.rc m_vendor/etc/fstab.cf.f2fs.hctr2 m_vendor/etc/vintf/manifest.xml m_vendor/etc/selinux/plat_sepolicy_vers.txt; do echo "=== $f"; cat $f; done; ls m_vendor/etc/vintf/manifest m_vendor/etc/fstab*'
+sudo apt-get install -y -q erofs-utils android-sdk-libsparse-utils > /dev/null 2>&1
+S=https://axisgsi.dolbaeb.me/storage; L=https://github.com/Mooments1/LineageOS_Trebledroid/releases/download/LineageOS_24.0-20261217
+look() { echo "== rom $1"; file -b r.img | cut -c1-150; ls -la r.img; mkdir -p m; sudo mount -o ro,loop r.img m || return 0
+ sudo bash -c 'cd m; ls; cat system/build.prop system/etc/prop.default 2>/dev/null | grep -E "abilist|zygote|build.version|fingerprint|vndk|treble|page_size|first_api|ro.product.system.(brand|name|model)"; ls system/etc/selinux/mapping system/etc/vintf | tr "\n" " "; echo; ls -la system/bin/{app_process*,linker*,init,surfaceflinger,rw-system.sh,phh*} product system_ext vendor odm apex 2>&1 | head -40; file system/bin/init system/bin/surfaceflinger; for d in lib lib64; do echo "$d $(ls system/$d | wc -l)"; done; ls system/apex | tr "\n" " "; readelf -lW system/bin/init | grep LOAD | head -2; cat system/etc/bpf-min* 2>/dev/null; ls system/etc/init | tr "\n" " "'
+ echo; sudo umount m; rm r.img; }
+for u in $S/oneui/OneUI7-15-a14-A145FXXSGDZK1-08122026-AxisGSI.zip $S/hyperos/HyperOS-17-venice-4.0.100.1.XEQCNXM-22122026-AxisGSI.zip; do
+ curl -sSfL --retry 3 -o z "$u"; unzip -l z; N=$(unzip -Z1 z | grep '\.img$' | head -1); unzip -p z "$N" > r.img; rm z; file r.img | grep -q sparse && { simg2img r.img s && mv s r.img; }; look "$u"; done
+curl -sSfL "$L/lineage-24.0-20261217-UNOFFICIAL-arm64_bvN4.img.xz" | xz -dc > r.img; look lineage4
+for r in naz664/crDroid_gsi naz664/crDroid_GSI Doze-off/evolution-x-gsi mytja/EvolutionX_GSI ChonDoit/treble_crdroid_patches KoysX/crDroid_gsi; do echo "== $r"; curl -sS "https://api.github.com/repos/$r/releases?per_page=2" | jq -r '.[]|.tag_name,(.assets[]|[.name,.size,.browser_download_url]|@tsv)' 2>/dev/null; done
+curl -sS "https://api.github.com/search/repositories?q=gsi+android+arm64+pushed:>2026-08-01&sort=stars&per_page=40" | jq -r '.items[]|[.full_name,.stargazers_count,.pushed_at[0:10],.description]|@tsv' | cut -c1-160
