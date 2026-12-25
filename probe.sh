@@ -1,10 +1,12 @@
 sudo apt-get install -y -q erofs-utils android-sdk-libsparse-utils > /dev/null 2>&1
-S=https://axisgsi.dolbaeb.me/storage; L=https://github.com/Mooments1/LineageOS_Trebledroid/releases/download/LineageOS_24.0-20261217
-look() { echo "== rom $1"; file -b r.img | cut -c1-150; ls -la r.img; mkdir -p m; sudo mount -o ro,loop r.img m || return 0
- sudo bash -c 'cd m; ls; cat system/build.prop system/etc/prop.default 2>/dev/null | grep -E "abilist|zygote|build.version|fingerprint|vndk|treble|page_size|first_api|ro.product.system.(brand|name|model)"; ls system/etc/selinux/mapping system/etc/vintf | tr "\n" " "; echo; ls -la system/bin/{app_process*,linker*,init,surfaceflinger,rw-system.sh,phh*} product system_ext vendor odm apex 2>&1 | head -40; file system/bin/init system/bin/surfaceflinger; for d in lib lib64; do echo "$d $(ls system/$d | wc -l)"; done; ls system/apex | tr "\n" " "; readelf -lW system/bin/init | grep LOAD | head -2; cat system/etc/bpf-min* 2>/dev/null; ls system/etc/init | tr "\n" " "'
- echo; sudo umount m; rm r.img; }
-for u in $S/oneui/OneUI7-15-a14-A145FXXSGDZK1-08122026-AxisGSI.zip $S/hyperos/HyperOS-17-venice-4.0.100.1.XEQCNXM-22122026-AxisGSI.zip; do
- curl -sSfL --retry 3 -o z "$u"; unzip -l z; N=$(unzip -Z1 z | grep '\.img$' | head -1); unzip -p z "$N" > r.img; rm z; file r.img | grep -q sparse && { simg2img r.img s && mv s r.img; }; look "$u"; done
-curl -sSfL "$L/lineage-24.0-20261217-UNOFFICIAL-arm64_bvN4.img.xz" | xz -dc > r.img; look lineage4
-for r in naz664/crDroid_gsi naz664/crDroid_GSI Doze-off/evolution-x-gsi mytja/EvolutionX_GSI ChonDoit/treble_crdroid_patches KoysX/crDroid_gsi; do echo "== $r"; curl -sS "https://api.github.com/repos/$r/releases?per_page=2" | jq -r '.[]|.tag_name,(.assets[]|[.name,.size,.browser_download_url]|@tsv)' 2>/dev/null; done
-curl -sS "https://api.github.com/search/repositories?q=gsi+android+arm64+pushed:>2026-08-01&sort=stars&per_page=40" | jq -r '.items[]|[.full_name,.stargazers_count,.pushed_at[0:10],.description]|@tsv' | cut -c1-160
+git fetch -q --depth 1 origin boot; git show FETCH_HEAD:vendor/lpunpack.py > /tmp/lpunpack.py
+get() { mkdir -p $1; cd $1; curl -sSfL -o cf.zip "https://ci.android.com/builds/submitted/$1/$2/latest/raw/${2%-*}-img-$1.zip" || { curl -sSfL -o cf.zip "https://ci.android.com/builds/submitted/$1/$2/latest/raw/$3-img-$1.zip"; }; unzip -o -q cf.zip super.img; rm cf.zip; simg2img super.img s.raw; rm super.img; python3 /tmp/lpunpack.py s.raw . vendor; rm s.raw; mkdir m; sudo mount -o ro,loop vendor.img m; cd ..; }
+get 17174556 aosp_cf_arm64_phone-userdebug aosp_cf_arm64_phone
+get 13282034 aosp_cf_arm64_only_phone-trunk_staging-userdebug aosp_cf_arm64_only_phone
+sudo chmod -R a+rX . 2>/dev/null; O=$PWD/17174556/m N=$PWD/13282034/m
+for f in $O/lib64/hw/android.hardware.audio@7.1-impl.ranchu.so $O/bin/hw/android.hardware.graphics.composer3-service.ranchu $O/lib64/libminigbm_gralloc.so; do echo "== strings $f"; sudo strings $f | grep -E "^(ro|vendor|persist|debug)\.|/dev/|/vendor"; done
+sudo cat $O/etc/primary_audio_policy_configuration.xml | head -60
+ls $N/apex
+for a in com.android.hardware.keymint.rust_nonsecure com.android.hardware.gatekeeper.nonsecure; do echo "== $a"; mkdir x; (cd x; sudo unzip -q $N/apex/$a.apex; file apex_payload.img; mkdir p; sudo mount -o ro,loop apex_payload.img p; sudo find p -type f | grep -v lost; sudo cat p/etc/*.rc p/etc/vintf/*.xml
+ for b in $(sudo find p/bin p/lib64 -type f); do echo "-- $b"; sudo readelf -dW $b | grep -E "NEEDED|RUNPATH" | awk '{print $NF}' | tr '\n' ' '; echo; sudo readelf -VW $b | grep -oE "Name: [A-Z_0-9]+" | sort -u | tr '\n' ' '; done; sudo umount p); sudo rm -rf x; done
+echo "== vndk"; sudo readelf -dW $O/lib64/egl/libGLES_mesa.so | grep NEEDED | head; ls $O/lib64 | tr '\n' ' '
