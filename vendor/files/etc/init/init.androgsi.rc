@@ -49,12 +49,14 @@ service vendor.keymint-rust /vendor/bin/hw/android.hardware.security.keymint-ser
     class early_hal
     user nobody
     setenv LD_LIBRARY_PATH /vendor/lib64/androgsi
+    setenv LD_PRELOAD libolder.so
 
 service vendor.gatekeeper_default /vendor/bin/hw/android.hardware.gatekeeper-service.remote
     class early_hal
     user system
     group system
     setenv LD_LIBRARY_PATH /vendor/lib64/androgsi
+    setenv LD_PRELOAD libolder.so
 
 service vendor.audio-hal /vendor/bin/hw/android.hardware.audio.service
     class hal
