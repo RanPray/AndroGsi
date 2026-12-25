@@ -93,7 +93,7 @@ pub fn check(f: &File) -> Result<rom::Rom, String> {
 /// Unpacks the image into the app in the background; `phase()` tells how it goes. `file`: the name of the picked file.
 pub fn import(f: File, r: rom::Rom, file: &str) {
     CANCEL.store(false, SeqCst);
-    let file = file.trim_end_matches(".zip").trim_end_matches(".img").to_string();
+    let file = file.trim_end_matches(".zip").trim_end_matches(".xz").trim_end_matches(".img").to_string();
     STATE.lock().unwrap().1 = file.clone();
     set(Phase::Unpacking { done: 0, total: r.size });
     std::thread::spawn(move || {

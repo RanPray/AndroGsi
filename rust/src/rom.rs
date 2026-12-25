@@ -1,4 +1,4 @@
-//! A ROM file as it comes: a system image (a GSI) inside a zip, or alone. Android's sparse images are laid out in full. What is
+//! A ROM file as it comes: a system image (a GSI) inside a zip, packed with xz, or alone. Android's sparse images are laid out in full. What is
 //! written is counted and checked against the zip's own checksum.
 use crate::msg;
 use std::collections::BTreeMap;
@@ -8,7 +8,10 @@ use std::os::unix::fs::FileExt;
 
 /// `name`: the image's in the zip, or "". `size`: what comes out of it, `crc`: the zip's checksum of that.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Rom { pub name: String, pub size: u64, start: u64, packed: u64, deflated: bool, crc: Option<u32> }
+pub struct Rom { pub name: String, pub size: u64, start: u64, packed: u64, how: Packed, crc: Option<u32> }
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Packed { No, Deflate, Xz }
 
 fn bad(m: &str) -> Error { Error::other(m.to_string()) }
 fn u16_at(b: &[u8], i: usize) -> u64 { u16::from_le_bytes([b[i], b[i + 1]]) as u64 }
@@ -21,7 +24,8 @@ pub fn read(f: &File) -> io::Result<Rom> {
     let mut head = [0; 4];
     f.read_exact_at(&mut head, 0).map_err(|_| bad(msg!("This file holds no GSI")))?;
     if &head[..2] != b"PK" {
-        let r = Rom { name: String::new(), size: len, start: 0, packed: len, deflated: false, crc: None };
+        let xz = head == *b"\xFD7zX";
+        let r = Rom { name: String::new(), size: if xz { xz_size(f, len)? } else { len }, start: 0, packed: len, how: if xz { Packed::Xz } else { Packed::No }, crc: None };
         return kind(&r.sample(f)?).map(|_| r);
     }
     let mut all = entries(f, len)?;
@@ -31,9 +35,29 @@ pub fn read(f: &File) -> io::Result<Rom> {
     Err(bad(msg!("This file holds no GSI")))
 }
 
+/// What an xz file unpacks to: the sum of its index, which stands before its last 12 bytes.
+fn xz_size(f: &File, len: u64) -> io::Result<u64> {
+    let broken = || bad(msg!("The file is incomplete. Download it again."));
+    let mut foot = [0; 12];
+    f.read_exact_at(&mut foot, len.checked_sub(12).ok_or_else(broken)?)?;
+    let n = (u32_at(&foot, 4) + 1) * 4;
+    if &foot[10..] != b"YZ" || n + 24 > len || n > 64 << 20 { return Err(broken()); }
+    let mut b = vec![0; n as usize];
+    f.read_exact_at(&mut b, len - 12 - n)?;
+    let mut b = b.into_iter();
+    let mut number = || -> Option<u64> {
+        let mut v = 0;
+        for i in 0..9 { let c = b.next()?; v |= ((c & 127) as u64) << (7 * i); if c < 128 { return Some(v); } }
+        None
+    };
+    let mut sum = || { number().filter(|z| *z == 0)?; (0..number()?).try_fold(0u64, |s, _| { number()?; s.checked_add(number()?) }) };
+    // shortcut: of several xz files joined into one only the last counts, and the import says incomplete. No GSI comes so.
+    sum().ok_or_else(broken)
+}
+
 /// The zip's list of files.
 fn entries(f: &File, len: u64) -> io::Result<Vec<Rom>> {
-    let broken = || bad(msg!("The zip is incomplete. Download it again."));
+    let broken = || bad(msg!("The file is incomplete. Download it again."));
     // The list's place is written behind it, before a comment of at most 64 KB.
     let n = len.min(66_000);
     let mut tail = vec![0; n as usize];
@@ -73,7 +97,7 @@ fn entries(f: &File, len: u64) -> io::Result<Vec<Rom>> {
         if f.read_exact_at(&mut h, v[2]).is_err() || &h[..4] != b"PK\x03\x04" { return Err(broken()); }
         let start = v[2] + 30 + u16_at(&h, 26) + u16_at(&h, 28);
         if start.checked_add(v[1]).is_none_or(|e| e > len) { return Err(broken()); }
-        out.push(Rom { name, size: v[0], start, packed: v[1], deflated: method == 8, crc: Some(crc) });
+        out.push(Rom { name, size: v[0], start, packed: v[1], how: if method == 8 { Packed::Deflate } else { Packed::No }, crc: Some(crc) });
     }
     Ok(out)
 }
@@ -92,7 +116,12 @@ impl Read for Part<'_> {
 impl Rom {
     fn open<'a>(&self, f: &'a File) -> Box<dyn Read + 'a> {
         let p = Part { f, at: self.start, end: self.start + self.packed };
-        if self.deflated { Box::new(flate2::read::DeflateDecoder::new_with_buf(p, vec![0; 1 << 20])) } else { Box::new(p) }
+        match self.how {
+            Packed::No => Box::new(p),
+            Packed::Deflate => Box::new(flate2::read::DeflateDecoder::new_with_buf(p, vec![0; 1 << 20])),
+            // It checks the file's own checksums as it goes.
+            Packed::Xz => Box::new(lzma_rust2::XzReader::new(io::BufReader::with_capacity(1 << 20, p), true)),
+        }
     }
     /// The first 4 KB of the image itself, out of a sparse one too.
     fn sample(&self, f: &File) -> io::Result<Vec<u8>> {
@@ -111,15 +140,15 @@ impl Rom {
         let mut w = Writer { out, at: 0, crc: flate2::Crc::new(), props, sparse: None };
         while done < self.size {
             let mut n = 0;
-            while n < b.len() { match r.read(&mut b[n..])? { 0 => break, k => n += k } }
-            if n == 0 { return Err(bad(msg!("The zip is incomplete. Download it again."))); }
+            while n < b.len() { match r.read(&mut b[n..]).map_err(|e| if self.how == Packed::No { e } else { bad(msg!("The file is damaged. Download it again.")) })? { 0 => break, k => n += k } }
+            if n == 0 { return Err(bad(msg!("The file is incomplete. Download it again."))); }
             crc.update(&b[..n]);
             if done == 0 && n > 28 && u32_at(&b, 0) == SPARSE { w.sparse = Some(Sparse::default()); }
             w.take(&b[..n])?;
             done += n as u64;
             at(done)?;
         }
-        if self.crc.is_some_and(|c| c != crc.sum()) { return Err(bad(msg!("The zip is damaged. Download it again."))); }
+        if self.crc.is_some_and(|c| c != crc.sum()) { return Err(bad(msg!("The file is damaged. Download it again."))); }
         w.end()
     }
 }
@@ -164,7 +193,7 @@ impl Writer<'_> {
             if s.block == 0 {
                 (s.header, s.chunk) = (u16_at(h, 8) as usize, u16_at(h, 10) as usize);
                 let block = u32_at(h, 12);
-                if s.header < 28 || s.chunk < 12 || block == 0 || block > 1 << 20 { return Err(bad(msg!("The zip is damaged. Download it again."))); }
+                if s.header < 28 || s.chunk < 12 || block == 0 || block > 1 << 20 { return Err(bad(msg!("The file is damaged. Download it again."))); }
                 if h.len() < s.header { continue; }
                 (s.block, s.held) = (block, vec![]);
                 continue;
@@ -182,7 +211,7 @@ impl Writer<'_> {
                     while left > 0 { let n = left.min(v.len() as u64); self.put(&v[..n as usize])?; left -= n; }
                 }
                 0xCAC4 => s.held.clear(),
-                _ => return Err(bad(msg!("The zip is damaged. Download it again."))),
+                _ => return Err(bad(msg!("The file is damaged. Download it again."))),
             }
         }
         self.sparse = Some(s);
@@ -282,13 +311,21 @@ mod tests {
         o
     }
 
+    fn xz(b: &[u8]) -> Vec<u8> {
+        let mut o = lzma_rust2::XzOptions::with_preset(1);
+        o.set_block_size(std::num::NonZeroU64::new(3 << 20)); // several blocks, as from `xz -T0`
+        let mut e = lzma_rust2::XzWriter::new(vec![], o).unwrap();
+        e.write_all(b).unwrap();
+        e.finish().unwrap()
+    }
+
     #[test]
     fn every_way_a_gsi_comes() {
         let d = std::env::temp_dir().join(format!("androgsi-rom-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let raw = image();
         let notes = b"read me".as_slice();
-        for (i, file) in [raw.clone(), sparse(&raw), zip(&[("readme.txt", notes, false), ("rom/system.img", &raw, true)]), zip(&[("vbmeta.img", notes, false), ("gsi.img", &sparse(&raw), true)]), zip(&[("system.img", &raw, false)])].iter().enumerate() {
+        for (i, file) in [raw.clone(), sparse(&raw), zip(&[("readme.txt", notes, false), ("rom/system.img", &raw, true)]), zip(&[("vbmeta.img", notes, false), ("gsi.img", &sparse(&raw), true)]), zip(&[("system.img", &raw, false)]), xz(&raw)].iter().enumerate() {
             let p = d.join(format!("in{i}"));
             std::fs::write(&p, file).unwrap();
             let (f, out) = (File::open(&p).unwrap(), File::options().read(true).write(true).create(true).truncate(true).open(d.join("out")).unwrap());
@@ -306,7 +343,7 @@ mod tests {
         std::fs::write(d.join("hurt"), &hurt).unwrap();
         let f = File::open(d.join("hurt")).unwrap();
         assert!(read(&f).unwrap().unpack(&f, &File::create(d.join("out")).unwrap(), &mut Props::default(), |_| Ok(())).is_err());
-        for bytes in [&whole[..whole.len() / 2], &zip(&[("a.img", notes, true)])[..], b"PK", b""] {
+        for bytes in [&whole[..whole.len() / 2], &xz(&raw)[..1500], &zip(&[("a.img", notes, true)])[..], b"PK", b""] {
             std::fs::write(d.join("no"), bytes).unwrap();
             assert!(read(&File::open(d.join("no")).unwrap()).is_err());
         }

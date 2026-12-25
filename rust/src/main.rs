@@ -91,7 +91,7 @@ fn shot(screen: &str, out: &str, rest: &[&str]) {
     picture(rest, out, |u| match screen {
         "home" => {}
         "import" => state(Phase::Unpacking { done: 1_790_000_000, total: 4_184_408_064 }),
-        "failed" => state(Phase::Failed(androgsi::msg!("The zip is incomplete. Download it again.").into())),
+        "failed" => state(Phase::Failed(androgsi::msg!("The file is incomplete. Download it again.").into())),
         "device" => u.act(ui::Action::Tab(1)),
         "settings" => u.act(ui::Action::Tab(2)),
         "log" => u.act(ui::Action::Log),

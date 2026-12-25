@@ -1,7 +1,7 @@
 Sudah diperiksa lagi
 Berlaku saat ROM dinyalakan berikutnya
 Belum ada ROM
-Import GSI dalam bentuk zip
+Import GSI
 ROM siap
 Menunggu ROM
 Berjalan
@@ -13,7 +13,7 @@ Nyalakan
 Memeriksa
 Membongkar
 Batal
-Zip berisi GSI ARM64 Android 14 atau lebih baru. Sistem asli HP-mu tidak diubah.
+GSI ARM64 dalam bentuk .zip, .img.xz, atau .img, Android 14 atau lebih baru. Sistem asli HP-mu tidak diubah.
 Sudah di-import dan diperiksa.
 Import zip
 Hapus
@@ -78,8 +78,8 @@ Sistemnya mati.
 File ini bukan APK
 Sistem belum menerima APK-nya. Coba lagi sebentar.
 File ini tidak berisi GSI
-Zip-nya tidak lengkap. Download ulang.
-Zip-nya rusak. Download ulang.
+File-nya tidak lengkap. Download ulang.
+File-nya rusak. Download ulang.
 Sudah ada ROM yang berjalan
 Versi AndroGsi ini tidak punya kernel
 HP ini memakai halaman memori 16 KB. GSI butuh HP dengan halaman 4 KB.

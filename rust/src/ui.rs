@@ -361,7 +361,7 @@ impl Ui {
         d.rect(Layer::Over, px + 9.0, y + 134.0, 54.0, 12.0, 6.0, rgba(INK, 0.22));
         let (tx, tw) = (px + 92.0, w - 132.0);
         d.fit(Layer::Over, tx, y + 24.0, 24.0, FontW::Black, rgba(INK, 1.0), os.as_ref().map_or(tr!("No ROM yet"), |o| &o.0), tw);
-        d.fit(Layer::Over, tx, y + 56.0, 14.0, FontW::Medium, rgba(MUTED, 1.0), &os.as_ref().map_or_else(|| tr!("Import a GSI as a zip").to_string(), |o| format!("{} · {}", o.1, o.2)), tw);
+        d.fit(Layer::Over, tx, y + 56.0, 14.0, FontW::Medium, rgba(MUTED, 1.0), &os.as_ref().map_or_else(|| tr!("Import a GSI").to_string(), |o| format!("{} · {}", o.1, o.2)), tw);
         let lines = [if os.is_some() { (GREEN, tr!("ROM ready")) } else { (AMBER, tr!("Waits for a ROM")) },
             if on && machine::stage() == machine::HOME { (GREEN, tr!("Running")) } else if on { (AMBER, tr!("Starting")) } else { (MUTED, tr!("Off")) }];
         for (i, (c, t)) in lines.into_iter().enumerate() {
@@ -417,7 +417,7 @@ impl Ui {
         }
         let (icon, c, t) = match &phase {
             Phase::Failed(e) => ("circle-x", RED, i18n::translated(e).to_string()),
-            _ if self.oses.is_empty() => ("info", MUTED, tr!("A zip with an ARM64 GSI in it, Android 14 or newer. Your phone's own system stays as it is.").to_string()),
+            _ if self.oses.is_empty() => ("info", MUTED, tr!("A GSI for ARM64 as .zip, .img.xz or .img, Android 14 or newer. Your phone's own system stays as it is.").to_string()),
             _ => ("circle-check", GREEN, tr!("Imported and checked.").to_string()),
         };
         let th = d.wrap(14.0, FontW::Medium, &t, w - 64.0).len() as f32 * 14.0 * 1.38;

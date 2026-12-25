@@ -205,8 +205,7 @@ jobs:
           if [ ${{ matrix.graphics }} = gpu ]; then sudo apt-get update -q > /dev/null; sudo apt-get install -y -q libvirglrenderer1 libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri > /dev/null; fi
       - name: Import
         run: |
-          mkdir -p data out; if xz -l rom.zip 2> /dev/null; then xz -dc -T0 rom.zip > rom.img && mv rom.img rom.zip; fi
-          [ ${{ matrix.graphics }} = gpu ] || echo gpu=off > data/settings; df -h . | tail -1; free -m | sed -n 2p; nproc
+          mkdir -p data out; [ ${{ matrix.graphics }} = gpu ] || echo gpu=off > data/settings; df -h . | tail -1; free -m | sed -n 2p; nproc
           ANDROGSI_DATA=$PWD/data rust/target/release/androgsi-cli import rom.zip 2> /dev/null | tail -n 12
       - name: Boot
         run: |

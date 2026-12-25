@@ -26,10 +26,14 @@ libc = "0.2"
 png = "0.17"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 memchr = "2"
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz", "optimization"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 android_logger = "0.15"
 jni = "0.22"
+
+[dev-dependencies]
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz", "encoder"] }
 
 [profile.release]
 opt-level = 3
