@@ -76,8 +76,12 @@ jobs:
     needs: mesa
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    outputs: {roms: "${{ steps.roms.outputs.roms }}"}
     steps:
       - uses: actions/checkout@v4
+      - id: roms
+        run: echo "roms=$(jq -c "$ONLY" .github/roms.json)" >> "$GITHUB_OUTPUT"
+        env: {ONLY: "${{ contains(github.event.head_commit.message, '[all ROMs]') && '.' || '.[:2]' }}"}
       - id: cache
         uses: actions/cache@v4
         with: {path: vendor/out, key: "vendor-${{ hashFiles('vendor/**', 'guest/**', 'mesa/*') }}-${{ needs.mesa.result }}"}
@@ -154,40 +158,36 @@ jobs:
         with: {name: AndroGsi-apk, path: out/*.apk}
 
   # The GSI of the test, fetched once and then kept in the cache.
-  # The GSIs that the test starts. Fetched once, then kept in the cache.
+  # The GSIs of the test that come from a slow server. Fetched once, then kept in the cache.
   rom:
     runs-on: ubuntu-latest
+    if: ${{ contains(github.event.head_commit.message, '[all ROMs]') || contains(github.event.head_commit.message, '[fetch ROMs]') }}
     strategy:
+      fail-fast: false
       matrix:
         include:
           - {name: rom-17239458, url: "https://axisgsi.dolbaeb.me/storage/pixel/Pixel-17-lynx-17239458-17122026-AxisGSI.zip"}
-          - {name: lineage-24-ext4, url: "https://github.com/Mooments1/LineageOS_Trebledroid/releases/download/LineageOS_24.0-20261217/lineage-24.0-20261217-UNOFFICIAL-arm64_bvN4.img.xz", checksum: true}
-          - {name: lineage-24-erofs, url: "https://github.com/Mooments1/LineageOS_Trebledroid/releases/download/LineageOS_24.0-20261217/lineage-24.0-20261217-UNOFFICIAL-arm64_bvNE.img.xz", checksum: true}
+          - {name: oneui-7, url: "https://axisgsi.dolbaeb.me/storage/oneui/OneUI7-15-a14-A145FXXSGDZK1-08122026-AxisGSI.zip"}
+          - {name: hyperos-17, url: "https://axisgsi.dolbaeb.me/storage/hyperos/HyperOS-17-venice-4.0.100.1.XEQCNXM-22122026-AxisGSI.zip"}
     steps:
       - uses: actions/cache@v4
         id: rom
         with: {path: rom.zip, key: "${{ matrix.name }}", lookup-only: true}
       - if: steps.rom.outputs.cache-hit != 'true'
-        run: |
-          curl -sSfL --retry 3 -o rom.zip "${{ matrix.url }}"
-          [ -z "${{ matrix.checksum }}" ] || echo "$(curl -sSfL --retry 3 "${{ matrix.url }}.sha256" | cut -c1-64)  rom.zip" | sha256sum -c
+        run: sudo apt-get install -y -q aria2 > /dev/null; aria2c -q -x4 -s4 -o rom.zip "${{ matrix.url }}"; ls -la rom.zip; unzip -l rom.zip
 
   # On an ARM64 computer: the app's own code imports a real GSI and starts it with the kernel and the vendor side of the APK. What
   # Android itself forbids an app does not show here.
   test:
-    needs: [kernel, vendor, rom]
+    needs: [kernel, vendor]
     if: ${{ !cancelled() && needs.kernel.result == 'success' && needs.vendor.result == 'success' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      # What draws the ROM: the CPU inside it, or the computer's OpenGL ES outside it, as the phone's GPU would.
-      matrix:
-        include:
-          - {rom: rom-17239458, graphics: cpu}
-          - {rom: rom-17239458, graphics: gpu}
-          - {rom: lineage-24-ext4, graphics: cpu}
-          - {rom: lineage-24-erofs, graphics: gpu}
+      # The GSIs of roms.json, `graphics` being what draws them: the CPU inside the system, or the computer's OpenGL ES outside it, as
+      # the phone's GPU would. A push tries the first two; one whose message holds [all ROMs] tries every one.
+      matrix: {include: "${{ fromJSON(needs.vendor.outputs.roms) }}"}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -197,7 +197,8 @@ jobs:
       - run: rustup toolchain install stable --profile minimal
       - uses: Swatinem/rust-cache@v2
         with: {workspaces: rust}
-      - uses: actions/cache/restore@v4
+      - if: ${{ !matrix.url }}
+        uses: actions/cache/restore@v4
         with: {path: rom.zip, key: "${{ matrix.rom }}", fail-on-cache-miss: true}
       - name: Build
         run: |
@@ -205,6 +206,7 @@ jobs:
           if [ ${{ matrix.graphics }} = gpu ]; then sudo apt-get update -q > /dev/null; sudo apt-get install -y -q libvirglrenderer1 libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri > /dev/null; fi
       - name: Import
         run: |
+          [ -z "${{ matrix.url }}" ] || curl -sSfL --retry 3 -o rom.zip "${{ matrix.url }}"
           mkdir -p data out; [ ${{ matrix.graphics }} = gpu ] || echo gpu=off > data/settings; df -h . | tail -1; free -m | sed -n 2p; nproc
           ANDROGSI_DATA=$PWD/data rust/target/release/androgsi-cli import rom.zip 2> /dev/null | tail -n 12
       - name: Boot
