@@ -95,6 +95,8 @@ fn timezone() {
     }
 }
 
+fn cmd(line: &str) -> bool { Command::new("/system/bin/cmd").args(line.split(' ')).output().is_ok_and(|o| o.status.success()) }
+
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("gpu-memory") {
         if let Err(e) = gpu_memory() { println!("androgsi: no count of the GPU's memory: {e}"); std::process::exit(1); }
@@ -107,7 +109,12 @@ fn main() {
         "settings put global bluetooth_on 0", "settings put secure bluetooth_name AndroGsi", "settings put secure bluetooth_address 02:00:00:00:00:00",
         // Samsung's warden of heat and battery ends at once without a table of the CPU's clocks, and comes back for ever.
         "package disable-user --user 0 com.sec.android.sdhms"] {
-        let _ = Command::new("/system/bin/cmd").args(line.split(' ')).output();
+        cmd(line);
+    }
+    // Samsung's first-start pages stop halfway, over a black home screen, when Google's are off (ro.setupwizard.mode): leave them out too.
+    if cmd("package disable-user --user 0 com.sec.android.app.SecSetupWizard") {
+        cmd("settings put secure user_setup_complete 1");
+        cmd("settings put global device_provisioned 1");
     }
     timezone();
     std::thread::spawn(busiest);
