@@ -442,7 +442,7 @@ index 000000000..1b6d30bb5
 +	return __cvdso_clock_getres(clock, res);
 +}
 diff --git a/arch/arm64/um/vdso/vma.c b/arch/arm64/um/vdso/vma.c
-index 4d7f96153..e22c4d6be 100644
+index 4d7f96153..d14d8e369 100644
 --- a/arch/arm64/um/vdso/vma.c
 +++ b/arch/arm64/um/vdso/vma.c
 @@ -12,13 +12,16 @@
@@ -463,7 +463,7 @@ index 4d7f96153..e22c4d6be 100644
  
  extern unsigned long task_size;
  extern char vdso_start[], vdso_end[];
-@@ -35,19 +38,25 @@ unsigned long um_vdso_sigreturn_addr(void)
+@@ -35,19 +38,26 @@ unsigned long um_vdso_sigreturn_addr(void)
  
  static int __init init_vdso(void)
  {
@@ -472,6 +472,7 @@ index 4d7f96153..e22c4d6be 100644
 +
 +	BUILD_BUG_ON(VDSO_NR_PAGES != 4);	/* vdso.lds.S */
 +	um_vdso_size = PAGE_ALIGN(vdso_end - vdso_start);
++	BUG_ON(um_vdso_size + VDSO_NR_PAGES * PAGE_SIZE > TASK_SIZE - STACK_TOP);
 +	BUG_ON(um_vdso_size >= sizeof(um_vdso) / sizeof(*um_vdso) * PAGE_SIZE);
  
  	/*
@@ -495,7 +496,7 @@ index 4d7f96153..e22c4d6be 100644
  
  	return 0;
  }
-@@ -59,13 +68,17 @@ int arch_setup_additional_pages(struct linux_binprm *bprm, int uses_interp)
+@@ -59,13 +69,17 @@ int arch_setup_additional_pages(struct linux_binprm *bprm, int uses_interp)
  	struct mm_struct *mm = current->mm;
  	static struct vm_special_mapping vdso_mapping = {
  		.name = "[vdso]",
@@ -704,10 +705,21 @@ index 88ea84343..8be6218bd 100644
  static inline void set_ptes(struct mm_struct *mm, unsigned long addr,
  			    pte_t *ptep, pte_t pte, int nr)
 diff --git a/arch/um/include/asm/processor-generic.h b/arch/um/include/asm/processor-generic.h
-index ee8e398f7..554509642 100644
+index ee8e398f7..0d1e5d906 100644
 --- a/arch/um/include/asm/processor-generic.h
 +++ b/arch/um/include/asm/processor-generic.h
-@@ -64,7 +64,8 @@ extern unsigned long stacksizelim;
+@@ -58,13 +58,18 @@ extern unsigned long task_size;
+ extern unsigned long stacksizelim;
+ 
+ #define STACK_ROOM	(stacksizelim)
+-#define STACK_TOP	(TASK_SIZE - 2 * PAGE_SIZE)
++/*
++ * Below the vDSO and the clock's data (arch/arm64/um/vdso/vma.c), which have a
++ * fixed place. An exec whose random stack got into them ended with SIGSEGV.
++ */
++#define STACK_TOP	(TASK_SIZE - 16 * PAGE_SIZE)
+ #define STACK_TOP_MAX	STACK_TOP
+ 
  /* This decides where the kernel will search for a free chunk of vm
   * space during mmap's.
   */
