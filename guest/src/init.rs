@@ -144,6 +144,18 @@ fn main() {
         if libc::chroot(c".".as_ptr()) != 0 || libc::chdir(c"/".as_ptr()) != 0 { die("the root") }
         let mut t: libc::timespec = std::mem::zeroed();
         libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut t);
+        // HarmonyOS, as AxisGSI ports it, keeps its files in a data partition that is there already, or loses them at the end.
+        if std::path::Path::new("/system/bin/init.real").exists() {
+            let data = disk("ubdd");
+            let mounted = || mount(&data, "/data", "ext4", libc::MS_NOATIME | libc::MS_NODEV | libc::MS_NOSUID, "");
+            if !mounted() {
+                say(&match std::process::Command::new("/system/bin/mke2fs").args(["-q", "-t", "ext4", "-E", "nodiscard,lazy_itable_init=1", &data]).output() {
+                    Ok(o) if o.status.success() && mounted() => "made /data".to_string(),
+                    Ok(o) => format!("no /data: {}", String::from_utf8_lossy(&o.stderr).trim()),
+                    Err(e) => format!("no /data: {e}"),
+                });
+            }
+        }
         let env = c(&format!("FIRST_STAGE_STARTED_AT={}", t.tv_sec as i64 * 1_000_000_000 + t.tv_nsec as i64));
         code_again();
         costs();
