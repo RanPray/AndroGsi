@@ -15,7 +15,9 @@
 #include <sys/reboot.h>
 #include <sys/stat.h>
 #include <sys/sysinfo.h>
+#include <sys/syscall.h>
 #include <sys/sysmacros.h>
+#include <sys/uio.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -29,6 +31,16 @@ static void *reader(void *seed) {
         unsigned v = ((volatile unsigned *)file)[p * 1024 + x % 1024]; if (v != (unsigned)p * 1024 + x % 1024) { if (!bad++) printf("WRONG page %ld: %x\n", p, v); }
     }
     return (void *)bad;
+}
+/* As a phone's maker does with apps in the background: their pages have to go, whatever they do at the moment. */
+static void pusher(const int *pids, int n) {
+    long done = 0; int fd[8]; for (int i = 0; i < n; i++) fd[i] = syscall(SYS_pidfd_open, pids[i], 0);
+    while (now() < end) for (int i = 0; i < n; i++) {
+        for (long at = 0; at < PAGES; at += 5000) { struct iovec v = {(char *)file + at * 4096, 5000 * 4096}; if (syscall(SYS_process_madvise, fd[i], &v, 1, MADV_PAGEOUT, 0) > 0) done++; }
+        struct iovec text = {(void *)((unsigned long)now & -4096L), 65536}; if (syscall(SYS_process_madvise, fd[i], &text, 1, MADV_PAGEOUT, 0) > 0) done++;
+        usleep(3000);
+    }
+    printf("pushed out %ld times\n", done);
 }
 /* Memory of its own that comes and goes, for which the files have to make room. */
 static void *writer(void *seed) {
@@ -62,12 +74,13 @@ int main(void) {
     int f = open("/disk/big", O_CREAT | O_RDWR, 0600); static unsigned b[256 * 1024];
     for (long at = 0; at < PAGES * 1024; at += 256 * 1024) { for (long i = 0; i < 256 * 1024; i++) b[i] = at + i; if (write(f, b, sizeof(b)) != sizeof(b)) { printf("WRONG disk %d\n", errno); break; } }
     file = mmap(0, PAGES * 4096, PROT_READ, MAP_SHARED, f, 0); double began = now(); end = began + 12;
-    for (long p = 0; p < 6; p++) if (!fork()) {
+    int pids[6]; for (long p = 0; p < 6; p++) if (!(pids[p] = fork())) {
         pthread_t t[4]; long sum = 0; void *r; int threads = p % 2 ? 4 : 1;
         for (long i = 0; i < threads; i++) pthread_create(&t[i], 0, i == 3 ? writer : reader, (void *)(p * 10 + i));
         for (int i = 0; i < threads; i++) { pthread_join(t[i], &r); sum += (long)r; }
         if (sum) printf("WRONG program %ld: %ld times\n", p, sum); _exit(!!sum);
     }
+    if (!fork()) { pusher(pids, 6); _exit(0); }
     while (wait(&s) > 0) if (s) { bad++; printf("WRONG end %x\n", s); }
     printf(bad ? "memory: FAILED\n" : "memory: right, %.1f s\n", now() - began); reboot(RB_POWER_OFF);
 }
