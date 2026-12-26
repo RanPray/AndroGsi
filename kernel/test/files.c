@@ -32,7 +32,7 @@ static int check(int w, int r) {
 }
 struct job { int w, r, bad; }; static void *thr(void *a) { struct job *j = a; j->bad = check(j->w, j->r); return 0; }
 static int worker(int w, double end) {
-    char d[32], p[64]; static unsigned char b[60000]; int r = 0, s;
+    char d[32], p[300]; static unsigned char b[60000]; int r = 0, s;
     signal(SIGALRM, al); timer_t tm; struct itimerspec it = {{0, 900000}, {0, 900000}}; struct sigevent se = {.sigev_notify = SIGEV_SIGNAL, .sigev_signo = SIGALRM};
     timer_create(CLOCK_MONOTONIC, &se, &tm); timer_settime(tm, 0, &it, 0); sprintf(d, "/d%d", w);
     for (; now() < end; r++) {
