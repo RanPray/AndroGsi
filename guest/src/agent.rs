@@ -97,9 +97,10 @@ fn harmony() -> ! {
     if test {
         std::thread::spawn(|| {
             let sh = |line: &str| if let Ok(o) = Command::new("/system/bin/sh").args(["-c", line]).output() { String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).lines().for_each(|l| say(&format!("test: {l}"))); };
-            sh("id; param get const.security.developermode.state; ls -lZ /dev/access_token_id; ls -l /dev/input; hidumper -s MultimodalInput -a -d | head -40; hidumper -s 3308 | head -30");
-            std::thread::sleep(Duration::from_secs(60));
-            sh("aa dump -l | head -60");
+            for line in ["ls -l /dev/input /dev/uinput", "cat /proc/bus/input/devices", "ls -l /proc/$(pidof multimodalinput)/fd | grep -E 'input|event'", "hilog -x | grep -iE 'mmi|libinput|InputDevice' | tail -60", "hidumper -s 3101 -a -d | head -30", "hidumper -s 3308 | head -20", "hilog -x | grep -iE 'screenlock|keyguard|wakeup|bright' | tail -30"] {
+                sh(&format!("timeout 20 sh -c \"{}\"", line.replace('$', "\\$")));
+            }
+            std::thread::sleep(Duration::from_secs(20));
             sh("aa start -b com.huawei.hmsapp.appgallery -a MainAbility; bm dump -n com.huawei.hmsapp.appgallery | grep -E 'versionName|\"mainEntry|appProvisionType|\"mainAbility' | head");
             std::thread::sleep(Duration::from_secs(40));
             sh("aa dump -l | head -30; ping -c 2 -W 3 10.0.2.2");
