@@ -81,7 +81,7 @@ jobs:
       - uses: actions/checkout@v4
       - id: roms
         run: |
-          named=$(grep -oP '(?<=\[test )[^]]+' <<< "$MESSAGE") && ONLY="map(select(.rom | test(\"$named\")))"
+          named=$(grep -oP '(?<=\[test )[^]]+' <<< "$MESSAGE") && ONLY="map(select((.rom | test(\"$named\")) and .before == null))"
           echo "roms=$(jq -c "$ONLY" .github/roms.json)" >> "$GITHUB_OUTPUT"
         env: {MESSAGE: "${{ github.event.head_commit.message }}", ONLY: "${{ contains(github.event.head_commit.message, '[all ROMs]') && '.' || contains(github.event.head_commit.message, '[compare]') && '[.[0,2]]' || '.[:2]' }}"}
       - id: cache

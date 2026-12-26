@@ -101,7 +101,14 @@ fn main() {
         return;
     }
     // A screen that went dark has no button here to wake it.
-    let _ = Command::new("/system/bin/cmd").args(["settings", "put", "global", "stay_on_while_plugged_in", "15"]).status();
+    // The phone's own lock turns the screen off; One UI minds only the second line. Bluetooth has no hardware behind it: off, and with a
+    // name and an address, for which Android would turn it on at each start.
+    for line in ["settings put global stay_on_while_plugged_in 15", "settings put system screen_off_timeout 2147483647",
+        "settings put global bluetooth_on 0", "settings put secure bluetooth_name AndroGsi", "settings put secure bluetooth_address 02:00:00:00:00:00",
+        // Samsung's warden of heat and battery ends at once without a table of the CPU's clocks, and comes back for ever.
+        "package disable-user --user 0 com.sec.android.sdhms"] {
+        let _ = Command::new("/system/bin/cmd").args(line.split(' ')).output();
+    }
     timezone();
     std::thread::spawn(busiest);
     std::thread::spawn(compile);
