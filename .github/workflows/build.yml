@@ -170,7 +170,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with: {name: kernel, path: programs}
       - run: |
-          chmod +x programs/*; lscpu | grep -E "Model name|^CPU\(s\)"; ulimit -c unlimited; sudo sysctl -q kernel.core_pattern=$PWD/core.%p
+          chmod +x programs/*; lscpu | grep -E "Model name|^CPU\(s\)"; ulimit -c unlimited
+          sudo sysctl -q kernel.core_pattern=$PWD/core.%p vm.max_map_count=65530 # as on phones
           for t in threads stress files; do
             mkdir -p $t/{dev,proc}; gcc -O2 -static -pthread -o $t/init kernel/test/$t.c; sudo mknod $t/dev/console c 5 1; (cd $t; find . | cpio -o -H newc --quiet) > $t.cpio
           done
@@ -215,6 +216,7 @@ jobs:
           if [ ${{ matrix.graphics }} = gpu ]; then sudo apt-get update -q > /dev/null; sudo apt-get install -y -q libepoxy-dev meson ninja-build libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri > /dev/null; gpu/build.sh programs here; fi
       - name: Import
         run: |
+          sudo sysctl -q vm.max_map_count=65530 # as on phones
           [ -z "${{ matrix.url }}" ] || curl -sSfL --retry 3 -o rom.zip "${{ matrix.url }}"
           mkdir -p data out; [ ${{ matrix.graphics }} = gpu ] || echo gpu=off > data/settings; df -h . | tail -1; free -m | sed -n 2p; nproc
           ANDROGSI_DATA=$PWD/data rust/target/release/androgsi-cli import rom.zip 2> /dev/null | tail -n 12
