@@ -79,15 +79,27 @@ fn harmony() -> ! {
         while param(name) != "true" { std::thread::sleep(Duration::from_secs(1)); }
         say(&format!("stage {stage}"));
     }
-    // The phone's own lock turns the screen off.
-    say(&run("/system/bin/power-shell", &["wakeup"]));
-    say(&run("/system/bin/power-shell", &["timeout", "-o", "2147483647"]));
+    // The phone's own lock turns the screen off. The lock screen goes dark after seconds whatever it is told, so it is swiped away.
+    let size = std::fs::read_dir("/sys/class/drm").into_iter().flatten().flatten().find_map(|e| {
+        let modes = std::fs::read_to_string(e.path().join("modes")).ok()?;
+        let (w, h) = modes.lines().next()?.split_once('x')?;
+        Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?))
+    });
+    let (w, h) = size.unwrap_or((720, 1600));
+    run("/system/bin/power-shell", &["timeout", "-o", "2147483647"]);
+    for _ in 0..3 {
+        run("/system/bin/power-shell", &["wakeup"]);
+        std::thread::sleep(Duration::from_secs(2));
+        let [x, from, to] = [w / 2, h * 9 / 10, h / 5].map(|v| v.to_string());
+        say(&format!("unlock: {}", run("/system/bin/uinput", &["-T", "-m", &x, &from, &x, &to, "400"])));
+        std::thread::sleep(Duration::from_secs(4));
+    }
     if test {
         std::thread::spawn(|| {
             let sh = |line: &str| if let Ok(o) = Command::new("/system/bin/sh").args(["-c", line]).output() { String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).lines().for_each(|l| say(&format!("test: {l}"))); };
-            sh("ifconfig; ip route; cat /etc/resolv.conf; param get const.security.developermode.state; param get const.product.devicetype; bm get -u");
-            std::thread::sleep(Duration::from_secs(90));
-            sh("aa dump -l | head -40; bm dump -a | head -200 | tr '\n' ' '");
+            sh("id; param get const.security.developermode.state; ls -lZ /dev/access_token_id; ls -l /dev/input; hidumper -s MultimodalInput -a -d | head -40; hidumper -s 3308 | head -30");
+            std::thread::sleep(Duration::from_secs(60));
+            sh("aa dump -l | head -60");
             sh("aa start -b com.huawei.hmsapp.appgallery -a MainAbility; bm dump -n com.huawei.hmsapp.appgallery | grep -E 'versionName|\"mainEntry|appProvisionType|\"mainAbility' | head");
             std::thread::sleep(Duration::from_secs(40));
             sh("aa dump -l | head -30; ping -c 2 -W 3 10.0.2.2");
