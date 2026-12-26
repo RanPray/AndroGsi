@@ -6,9 +6,6 @@ on:
     paths-ignore: ['**.md']
   workflow_dispatch:
 
-# A newer push makes the run of the older one pointless.
-concurrency: {group: "build-${{ github.ref }}", cancel-in-progress: false}
-
 jobs:
   # Linux as a program for Android, cached by what goes into it.
   kernel:
@@ -182,7 +179,7 @@ jobs:
   # On an ARM64 computer: the app's own code imports a real GSI and starts it with the kernel and the vendor side of the APK. What
   # Android itself forbids an app does not show here.
   test:
-    needs: [kernel, vendor]
+    needs: [kernel, vendor, rom]
     if: ${{ !cancelled() && needs.kernel.result == 'success' && needs.vendor.result == 'success' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
