@@ -195,8 +195,11 @@ jobs:
         run: |
           mkdir -p t/{dev,proc}; gcc -O2 -static -pthread -o t/init kernel/test/threads.c; sudo mknod t/dev/console c 5 1; (cd t; find . | cpio -o -H newc --quiet) > t.cpio
           sudo sysctl -q vm.max_map_count=65530 # as on phones
-          for n in 1 8; do echo "== stubs=$n"; timeout -s KILL 90 programs/libkernel.so mem=1G ncpus=4 seccomp=on pin=on stubs=$n "stub_exe=$PWD/programs/libstub.so" uml_dir=. umid=t initrd=t.cpio con=null ssl=null ssl0=null,fd:1 console=ttyS0 < /dev/null 2>&1 | tee t.txt | sed -n '/Run .init/,$p' | head -40; done
-          grep "threads: right" t.txt
+          ulimit -c unlimited; sudo sysctl -q kernel.core_pattern=$PWD/core.%p
+          for n in stubs=1 stubs=8 inplace=on; do
+            echo "== $n"; timeout -s KILL 90 programs/libkernel.so mem=1G ncpus=4 seccomp=on pin=on $n "stub_exe=$PWD/programs/libstub.so" uml_dir=. umid=t initrd=t.cpio con=null ssl=null ssl0=null,fd:1 console=ttyS0 < /dev/null 2>&1 | tee t.txt | sed -n '/Run .init/,$p' | head -60
+            grep -q "threads: right" t.txt || { tail -30 t.txt; sudo apt-get install -y -q gdb > /dev/null; for c in core.*; do gdb -batch -ex "thread apply all bt 16" programs/libkernel.so $c 2>&1 | tail -80; done; exit 1; }
+          done
       - name: Import
         run: |
           [ -z "${{ matrix.url }}" ] || curl -sSfL --retry 3 -o rom.zip "${{ matrix.url }}"
@@ -205,7 +208,7 @@ jobs:
       - name: Boot
         env: {GH_TOKEN: "${{ github.token }}"}
         run: |
-          export ANDROGSI_DATA=$PWD/data ANDROGSI_KERNEL=$PWD/programs EGL_PLATFORM=surfaceless LD_LIBRARY_PATH=$PWD/programs ANDROGSI_ARGS="androgsi.test androidboot.androgsi.test=1"
+          export ANDROGSI_DATA=$PWD/data ANDROGSI_KERNEL=$PWD/programs EGL_PLATFORM=surfaceless LD_LIBRARY_PATH=$PWD/programs ANDROGSI_ARGS="androgsi.test androidboot.androgsi.test=1 ${{ contains(github.event.head_commit.message, '[inplace]') && 'inplace=on' || '' }}"
           curl -sSfL --retry 3 -o test.apk https://f-droid.org/F-Droid.apk
           boot() {
             for o in ready "wait 60" "apk test.apk" "wait 30" "tap 477 1425" "wait 30" "swipe 360 1500 360 300" "wait 45" "key 172" "wait 45" $(seq 20) end; do case "$o" in [0-9]*) printf "swipe 360 1300 360 500\nwait 1\nswipe 360 500 360 1300\nwait 1\n";; *) echo "$o";; esac; done |
