@@ -224,7 +224,8 @@ jobs:
           # TEMPORARY: where the time goes while the ROM is busiest.
           sudo apt-get install -y -q linux-tools-$(uname -r) > /dev/null || true
           (until grep -q "stage home" out/run.txt 2> /dev/null; do sleep 2; done; sleep 5; sudo perf record -q -F 400 -a -g -o /tmp/perf.data -- sleep 40) > /dev/null 2>&1 &
-          boot out
+          .github/stuck.sh out/run.txt > stuck.txt 2>&1 & # TEMPORARY, for the engine in place
+          boot out; grep -q . stuck.txt && sleep 20; cat stuck.txt
           echo "====== perf"; for by in comm dso,sym; do sudo perf report -i /tmp/perf.data --stdio --no-children -g none -s $by 2> /dev/null | grep -v '^#' | grep . | cut -c1-150 | head -90; done; sudo perf report -i /tmp/perf.data --stdio --no-children -G -s sym --percent-limit 1.5 --dsos libkernel.so 2> /dev/null | grep -v '^#' | grep . | cut -c1-120 | head -150; echo "====== end of perf"
           grep -E '^(apk|picture|stuck|androgsi:|INFO speed)|androgsi: (stage|busy|compiled)|messages dropped|fresh code|code in pages|yuv: |Fatal signal' out/run.txt; ! grep -qE 'fresh code: FAILED|used before: FAILED|yuv: .*WRONG|virgl: cannot start|still holds the GPU' out/run.txt || BAD=1; echo ======
           head -c 900000 out/run.txt; echo; echo ======; tail -n 150 out/run.txt; cp data/*.log out/

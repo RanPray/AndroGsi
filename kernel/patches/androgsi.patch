@@ -2344,7 +2344,7 @@ index 6de145f8f..b14004b1a 100644
  	while (1) {
  		r = epoll_wait(epollfd, epoll_events, MAX_EPOLL_EVENTS, -1);
 diff --git a/arch/um/os-Linux/signal.c b/arch/um/os-Linux/signal.c
-index 6c993bc8c..e1784fc5f 100644
+index 6c993bc8c..42bc71459 100644
 --- a/arch/um/os-Linux/signal.c
 +++ b/arch/um/os-Linux/signal.c
 @@ -21,6 +21,7 @@
@@ -2417,7 +2417,8 @@ index 6c993bc8c..e1784fc5f 100644
  
 -int timer_alarm_pending(void)
 +int os_signals_pending(void)
-+{
+ {
+-	return !!(signals_pending & SIGALRM_MASK);
 +	return signals_pending != 0;
 +}
 +
@@ -2449,8 +2450,7 @@ index 6c993bc8c..e1784fc5f 100644
 +
 +/* In S: K noted something for this CPU, or another CPU did. */
 +void os_kicked(void)
- {
--	return !!(signals_pending & SIGALRM_MASK);
++{
 +	int save_errno = errno;
 +
 +	os_add_signals_pending(SIGIPI_MASK);
@@ -2551,7 +2551,19 @@ index 6c993bc8c..e1784fc5f 100644
  		/*
  		 * Deal with SIGIO first because the alarm handler might
  		 * schedule, leaving the pending SIGIO stranded until we come
-@@ -363,7 +440,7 @@ void unblock_signals(void)
+@@ -358,12 +435,17 @@ void unblock_signals(void)
+ 
+ 		/* Do not reenter the handler */
+ 
+-		if ((save_pending & SIGALRM_MASK) && (!(signals_active & SIGALRM_MASK)))
+-			timer_real_alarm_handler(NULL);
++		if (save_pending & SIGALRM_MASK) {
++			/* The timer is set once each time: without this one, none follows. */
++			if (signals_active & SIGALRM_MASK)
++				os_add_signals_pending(SIGALRM_MASK);
++			else
++				timer_real_alarm_handler(NULL);
++		}
  
  		/* Rerun the loop only if there is still pending SIGIO and not in TIMER handler */
  
@@ -2560,7 +2572,7 @@ index 6c993bc8c..e1784fc5f 100644
  			return;
  
  		/* Re-enable signals and trace that we're doing so. */
-@@ -421,7 +498,7 @@ void mark_sigio_pending(void)
+@@ -421,7 +503,7 @@ void mark_sigio_pending(void)
  	 * is blocked while this can be called, and the
  	 * timer signal (SIGALRM) cannot happen.
  	 */
@@ -2569,7 +2581,7 @@ index 6c993bc8c..e1784fc5f 100644
  }
  
  void block_signals_hard(void)
-@@ -465,7 +542,7 @@ void unblock_signals_hard(void)
+@@ -465,7 +547,7 @@ void unblock_signals_hard(void)
  	while (__atomic_load_n(&signals_blocked_pending, __ATOMIC_SEQ_CST)) {
  		if (signals_enabled) {
  			/* signals are enabled so we can touch this */
