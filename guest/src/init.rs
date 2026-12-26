@@ -155,6 +155,9 @@ fn main() {
                     Err(e) => format!("no /data: {e}"),
                 });
             }
+            // It hides our vendor folder, and with it what puts apps into the system.
+            let test = fs::read_to_string("/proc/cmdline").is_ok_and(|l| l.contains("androgsi.test"));
+            if let Err(e) = std::process::Command::new("/vendor/bin/androgsi-agent").args(["harmony", if test { "test" } else { "" }]).spawn() { say(&format!("no helper: {e}")); }
         }
         let env = c(&format!("FIRST_STAGE_STARTED_AT={}", t.tv_sec as i64 * 1_000_000_000 + t.tv_nsec as i64));
         code_again();

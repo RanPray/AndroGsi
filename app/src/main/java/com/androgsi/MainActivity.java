@@ -136,6 +136,13 @@ public class MainActivity extends NativeActivity {
         return (i == null ? 0 : i.getIntExtra("temperature", 0)) + " " + heat;
     }
 
+    /** Percent, status, what charges it and tenths of a degree, as Android numbers them, for the ROM's battery. */
+    public String battery() {
+        android.content.Intent i = registerReceiver(null, new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+        if (i == null) return "";
+        return i.getIntExtra("level", 0) * 100 / Math.max(1, i.getIntExtra("scale", 100)) + " " + i.getIntExtra("status", 1) + " " + i.getIntExtra("plugged", 0) + " " + i.getIntExtra("temperature", 0);
+    }
+
     public String timezone() { return java.util.TimeZone.getDefault().getID(); }
 
     public String processMonitor() {

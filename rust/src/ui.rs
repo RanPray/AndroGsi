@@ -481,7 +481,7 @@ impl Ui {
             Row::Value("cpu", tr!("CPU cores"), cpus, Action::Next(1)),
             Row::Choice("monitor-smartphone", tr!("Graphics"), vec![("GPU".into(), gpu, if crate::virgl::offered() { Action::Gpu(true) } else { Action::None }), ("CPU".into(), !gpu, Action::Gpu(false))]),
             Row::Choice("gauge", if full && crate::root::access() == crate::root::Access::No { tr!("Full CPU speed: no root") } else { tr!("Full CPU speed (root)") }, vec![(tr!("On").into(), full, Action::Clock(true)), (tr!("Off").into(), !full, Action::Clock(false))]),
-            Row::Value("package-plus", tr!("Install an APK"), String::new(), Action::Sheet(Sheet::Apk)),
+            Row::Value("package-plus", if apk::kind() == "HAP" { "HAP" } else { tr!("Install an APK") }, String::new(), Action::Sheet(Sheet::Apk)),
             Row::Value("file-up", tr!("Import zip"), String::new(), if system::busy() { Action::None } else { Action::Pick }),
         ]);
         if !self.oses.is_empty() && machine::state() != State::On { y = self.group(d, x, y - 14.0, w, "", &[Row::Danger("trash-2", tr!("Delete this ROM"), Action::Remove)]); }
@@ -656,7 +656,7 @@ impl Ui {
         let by = ly + lh + 14.0;
         if on {
             let a = if self.screen == Screen::Rom { (tr!("Exit"), "chevron-down", INK, Action::Hide) } else { (tr!("Open"), "smartphone", INK, Action::Resume) };
-            self.sheet_buttons(d, x, by, w, &[("APK", "package-plus", INK, Action::Sheet(Sheet::Apk)), a, (tr!("Stop"), "power", RED, Action::Stop)]);
+            self.sheet_buttons(d, x, by, w, &[(apk::kind(), "package-plus", INK, Action::Sheet(Sheet::Apk)), a, (tr!("Stop"), "power", RED, Action::Stop)]);
         } else {
             let start = if self.oses.is_empty() { Action::None } else { Action::Start };
             self.sheet_buttons(d, x, by, w, &[(tr!("Share the log"), "share-2", INK, Action::Log), (tr!("Start"), "play", GREEN, start)]);
@@ -664,7 +664,7 @@ impl Ui {
     }
 
     fn apk_sheet(&mut self, d: &mut Draw, x: f32, y: f32, w: f32, h: f32) {
-        d.text(Layer::Top, x, y, 21.0, FontW::Black, rgba(INK, 1.0), tr!("Install an APK"));
+        d.text(Layer::Top, x, y, 21.0, FontW::Black, rgba(INK, 1.0), &tr!("Install an APK").replace("APK", apk::kind()));
         let (state, ready) = (apk::state(), apk::ready());
         let (icon, c, t, sub) = match &state {
             apk::State::Sending { name, .. } => ("package", GREEN, name.clone(), tr!("Going into the ROM").to_string()),
@@ -675,6 +675,7 @@ impl Ui {
             _ if machine::state() == State::On => ("info", AMBER, tr!("The ROM still starts").to_string(), tr!("APKs can go in once it is at its home screen.").to_string()),
             _ => ("info", MUTED, tr!("The ROM is off").to_string(), tr!("Start it first. APKs go into the running ROM.").to_string()),
         };
+        let (t, sub) = (if matches!(state, apk::State::Idle) { t.replace("APK", apk::kind()) } else { t }, sub.replace("APK", apk::kind()));
         d.rect(Layer::Top, x - 6.0, y + 42.0, w + 12.0, h - 42.0 - 48.0 - 28.0 - self.bottom, 22.0, rgba(0x000000, 0.35));
         d.rect(Layer::Top, x + 8.0, y + 58.0, 48.0, 48.0, 14.0, rgba(0xFFFFFF, 0.10));
         d.icon(Layer::Top, icon, x + 20.0, y + 70.0, 24.0, rgba(c, 1.0));
@@ -686,7 +687,7 @@ impl Ui {
             d.text(Layer::Top, x + 8.0, y + 138.0, 13.0, FontW::Medium, rgba(MUTED, 1.0), &format!("{:.1} / {:.1} MB", done as f64 / 1e6, total as f64 / 1e6));
         }
         let pick = if ready && !apk::busy() { Action::PickApk } else { Action::None };
-        self.sheet_buttons(d, x, y + h - 48.0 - 14.0 - self.bottom, w, &[(tr!("Close"), "x", INK, Action::CloseSheet), (tr!("Pick an APK"), "file-up", GREEN, pick)]);
+        self.sheet_buttons(d, x, y + h - 48.0 - 14.0 - self.bottom, w, &[(tr!("Close"), "x", INK, Action::CloseSheet), (&tr!("Pick an APK").replace("APK", apk::kind()), "file-up", GREEN, pick)]);
     }
 
     /// iOS 27 alert: scales 1.2 -> 1 while fading in; dismissal only fades.

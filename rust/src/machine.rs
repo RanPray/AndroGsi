@@ -186,6 +186,8 @@ fn run(os: &Path, name: &str, (w, h): (u32, u32), density: u32) -> io::Result<()
             std::thread::sleep(std::time::Duration::from_secs(1));
             if last.elapsed().as_secs() >= 5 { say(format!("androgsi: the phone paused AndroGsi for {} s", last.elapsed().as_secs())); }
             last = std::time::Instant::now();
+            #[cfg(target_os = "android")]
+            crate::apk::battery(&crate::android::battery());
             if let Some(l) = speed.line() { log::info!("{l}"); }
         }
     });

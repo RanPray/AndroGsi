@@ -85,6 +85,8 @@ pub fn dns() -> String { get(jni_str!("dns")) }
 pub fn native_dir() -> String { get(jni_str!("nativeDir")) }
 /// The battery's temperature in tenths of a degree, and Android's word for the heat, 0 to 6.
 pub fn heat() -> String { get(jni_str!("heat")) }
+/// Percent, status, charger and tenths of a degree, as Android numbers them.
+pub fn battery() -> String { get(jni_str!("battery")) }
 pub fn timezone() -> String { get(jni_str!("timezone")) }
 pub fn language() -> String { get(jni_str!("language")) }
 /// Top and bottom system bar insets in pixels, or None while the view is not attached yet.

@@ -5,14 +5,22 @@ use std::net::TcpStream;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-fn serve(s: TcpStream) -> std::io::Result<()> {
+fn serve(s: TcpStream, hap: bool) -> std::io::Result<()> {
     let (mut r, mut w) = (BufReader::new(s.try_clone()?), s);
-    writeln!(w, "ready")?;
+    writeln!(w, "ready{}", if hap { " hap" } else { "" })?;
     loop {
         let mut l = String::new();
         if r.read_line(&mut l)? == 0 { return Ok(()); }
         let mut p = l.trim_end().splitn(3, ' ');
         match (p.next(), p.next().and_then(|n| n.parse::<u64>().ok())) {
+            // HarmonyOS's package manager takes a file, and only from there.
+            (Some("install"), Some(n)) if hap => {
+                let f = "/data/local/tmp/androgsi.hap";
+                std::io::copy(&mut (&mut r).take(n), &mut std::fs::File::create(f)?)?;
+                let t = run("/system/bin/bm", &["install", "-r", "-p", f]);
+                let _ = std::fs::remove_file(f);
+                writeln!(w, "{} {t}", if t.contains("success") { "done" } else { "failed" })?;
+            }
             (Some("install"), Some(n)) => {
                 let mut c = Command::new("/system/bin/cmd").args(["package", "install", "-r", "-g", "-S", &n.to_string()]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
                 let sent = std::io::copy(&mut (&mut r).take(n), &mut c.stdin.take().unwrap());
@@ -21,6 +29,17 @@ fn serve(s: TcpStream) -> std::io::Result<()> {
                 if let Err(e) = sent { writeln!(w, "failed {e}")?; return Ok(()); }
                 let t = [o.stdout, o.stderr].concat();
                 writeln!(w, "{} {}", if o.status.success() { "done" } else { "failed" }, String::from_utf8_lossy(&t).replace('\n', " ").trim())?;
+            }
+            // Percent, status, charger (a bit for each kind) and tenths of a degree, as Android numbers them.
+            (Some("battery"), Some(level)) => {
+                let rest: Vec<u32> = p.next().unwrap_or("").split(' ').filter_map(|v| v.parse().ok()).collect();
+                if let [status, charger, warm] = rest[..] {
+                    for (name, bit) in [("ac", 1), ("usb", 2), ("wireless", 4), ("dock", 8)] { cmd(&format!("battery set {name} {}", u32::from(charger & bit != 0))); }
+                    cmd(&format!("battery set status {status}"));
+                    cmd(&format!("battery set temp {warm}"));
+                    cmd(&format!("battery set level {level}"));
+                }
+                writeln!(w, "done")?;
             }
             _ => writeln!(w, "failed unknown request")?,
         }
@@ -45,6 +64,46 @@ fn gpu_memory() -> std::io::Result<()> {
 }
 
 fn say(l: &str) { let _ = std::fs::write("/dev/kmsg", format!("<2>androgsi: {l}")); }
+
+/// What a program of the system answers, in one line.
+fn run(program: &str, args: &[&str]) -> String {
+    Command::new(program).args(args).output().map_or_else(|e| format!("{program}: {e}"), |o| String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+/// HarmonyOS: started by our first program, long before the system can answer anything, and it has no init.androgsi.rc.
+fn harmony() -> ! {
+    let test = std::env::args().nth(2).as_deref() == Some("test");
+    let param = |n: &str| run("/system/bin/param", &["get", n]);
+    say("stage data");
+    for (name, stage) in [("bootevent.appfwk.ready", "zygote"), ("bootevent.lockscreen.ready", "animation"), ("bootevent.boot.completed", "home")] {
+        while param(name) != "true" { std::thread::sleep(Duration::from_secs(1)); }
+        say(&format!("stage {stage}"));
+    }
+    // The phone's own lock turns the screen off.
+    say(&run("/system/bin/power-shell", &["wakeup"]));
+    say(&run("/system/bin/power-shell", &["timeout", "-o", "2147483647"]));
+    if test {
+        std::thread::spawn(|| {
+            let sh = |line: &str| if let Ok(o) = Command::new("/system/bin/sh").args(["-c", line]).output() { String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).lines().for_each(|l| say(&format!("test: {l}"))); };
+            sh("ifconfig; ip route; cat /etc/resolv.conf; param get const.security.developermode.state; param get const.product.devicetype; bm get -u");
+            std::thread::sleep(Duration::from_secs(90));
+            sh("aa dump -l | head -40; bm dump -a | head -200 | tr '\n' ' '");
+            sh("aa start -b com.huawei.hmsapp.appgallery -a MainAbility; bm dump -n com.huawei.hmsapp.appgallery | grep -E 'versionName|\"mainEntry|appProvisionType|\"mainAbility' | head");
+            std::thread::sleep(Duration::from_secs(40));
+            sh("aa dump -l | head -30; ping -c 2 -W 3 10.0.2.2");
+        });
+    }
+    std::thread::spawn(busiest);
+    connect(true)
+}
+
+/// The router of the virtual network is the app; it answers this port itself.
+fn connect(hap: bool) -> ! {
+    loop {
+        if let Ok(s) = TcpStream::connect(("10.0.2.2", 5037)) { let _ = serve(s, hap); }
+        std::thread::sleep(Duration::from_secs(2));
+    }
+}
 
 /// Turns the apps that draw all the time into machine code. A GSI brings them without it, and Android would do it only on a charger
 /// at night. They run it from their next start on.
@@ -103,6 +162,7 @@ fn cmd(line: &str) -> bool {
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("harmony") { harmony(); }
     if std::env::args().nth(1).as_deref() == Some("gpu-memory") {
         if let Err(e) = gpu_memory() { println!("androgsi: no count of the GPU's memory: {e}"); std::process::exit(1); }
         return;
@@ -134,14 +194,10 @@ fn main() {
             let sh = |line: &str| if let Ok(o) = Command::new("/system/bin/sh").args(["-c", line]).output() { String::from_utf8_lossy(&o.stdout).lines().for_each(say); };
             if prop("ro.hardware.egl") == "mesa" { sh("timeout 90 /vendor/bin/androgsi-yuv 2>&1 || echo yuv: WRONG: ended with $?"); }
             std::thread::sleep(Duration::from_secs(170));
-            sh("dumpsys activity activities | grep -E 'ResumedActivity|Hist  #'; dumpsys power | grep -E 'mWakefulness='; settings get secure user_setup_complete; pm list packages -d; getprop | grep -iE 'blur|computility|visual|glass|flutter|ro.miui'");
+            sh("dumpsys battery | grep -E 'level|status|powered'; dumpsys activity activities | grep -E 'ResumedActivity|Hist  #'; dumpsys power | grep -E 'mWakefulness='; settings get secure user_setup_complete; pm list packages -d; getprop | grep -iE 'blur|computility|visual|glass|flutter|ro.miui'");
         });
     }
     std::thread::spawn(busiest);
     std::thread::spawn(compile);
-    // The router of the virtual network is the app; it answers this port itself.
-    loop {
-        if let Ok(s) = TcpStream::connect(("10.0.2.2", 5037)) { let _ = serve(s); }
-        std::thread::sleep(Duration::from_secs(2));
-    }
+    connect(false)
 }

@@ -40,7 +40,7 @@ fn boot(seconds: u64, out: &std::path::Path) {
     while machine::state() == machine::State::On { std::thread::sleep(std::time::Duration::from_millis(20)); }
     machine::start(&os.path(), &os.name, (720, 1600), 320).unwrap_or_else(|e| fail(&e));
     // Orders from the standard input, for a test: `tap 360 800`, `swipe 360 1500 360 300`, `key 28`, `apk file`, `ready` (until
-    // APKs are taken), `wait 5` (seconds), `end`.
+    // APKs are taken), `wait 5` (seconds), `battery 57 3 0 312`, `end`.
     std::thread::spawn(|| for l in std::io::stdin().lines().map_while(Result::ok) { order(&l); });
     let began = std::time::Instant::now();
     let (mut n, mut seen) = (0, 0);
@@ -87,6 +87,7 @@ fn order(l: &str) {
         }
         "ready" => while !apk::ready() { pause(500) },
         "apk" => { apk::install(std::fs::File::open(rest).unwrap(), rest.rsplit('/').next().unwrap().into()); while apk::busy() { pause(200) } println!("apk: {:?}", apk::state()); }
+        "battery" => apk::battery(rest),
         "end" => androgsi::machine::kill(),
         "wait" => pause(n[0] as u64 * 1000),
         _ => eprintln!("order: {l}"),

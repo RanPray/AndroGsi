@@ -11,11 +11,16 @@ pub const PORT: u16 = 5037;
 #[derive(Clone, PartialEq, Debug)]
 pub enum State { Idle, Sending { name: String, done: u64, total: u64 }, Installing(String), Done(String), Failed(String) }
 pub static STATE: Mutex<State> = Mutex::new(State::Idle);
+static HAP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static HELPER: Mutex<Option<(BufReader<TcpStream>, TcpStream)>> = Mutex::new(None);
 
 pub fn state() -> State { STATE.lock().unwrap().clone() }
 pub fn set(s: State) { *STATE.lock().unwrap() = s; crate::wake(); }
 pub fn busy() -> bool { matches!(state(), State::Sending { .. } | State::Installing(_)) }
+/// HarmonyOS has a format of its own for apps.
+pub fn kind() -> &'static str {
+    if HAP.load(std::sync::atomic::Ordering::Relaxed) || crate::system::name().to_lowercase().contains("harmony") { "HAP" } else { "APK" }
+}
 /// The system has come far enough to take one.
 pub fn ready() -> bool { HELPER.lock().map(|h| h.is_some()).unwrap_or(false) }
 pub fn forget() { *HELPER.lock().unwrap() = None; if busy() { set(State::Failed(msg!("The system is off.").into())); } }
@@ -31,9 +36,25 @@ pub fn answer() -> io::Result<TcpStream> {
         let Ok(copy) = far.try_clone() else { return };
         let mut r = BufReader::new(far);
         let mut l = String::new();
-        if r.read_line(&mut l).is_ok() && l.trim() == "ready" { log::info!("the system takes APKs now"); *HELPER.lock().unwrap() = Some((r, copy)); crate::wake(); }
+        if r.read_line(&mut l).is_ok() && l.starts_with("ready") {
+            HAP.store(l.trim() == "ready hap", std::sync::atomic::Ordering::Relaxed);
+            log::info!("the system takes {}s now", kind());
+            *HELPER.lock().unwrap() = Some((r, copy)); crate::wake(); }
     });
     Ok(near)
+}
+
+/// The phone's battery for the ROM, once each time that it changes: `57 3 0 312`, percent, status, charger, tenths of a degree.
+pub fn battery(now: &str) {
+    static TOLD: Mutex<String> = Mutex::new(String::new());
+    if now.is_empty() || busy() || kind() == "HAP" { return; }
+    let mut h = HELPER.lock().unwrap();
+    let mut told = TOLD.lock().unwrap();
+    let Some((r, w)) = h.as_mut() else { return told.clear() };
+    if *told == now { return; }
+    let mut l = String::new();
+    if writeln!(w, "battery {now}").is_err() || !matches!(r.read_line(&mut l), Ok(1..)) { *h = None; return; }
+    *told = now.into();
 }
 
 pub fn install(mut f: File, name: String) {
