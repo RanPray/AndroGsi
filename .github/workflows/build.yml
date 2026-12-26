@@ -208,7 +208,7 @@ jobs:
       - name: Boot
         env: {GH_TOKEN: "${{ github.token }}"}
         run: |
-          export ANDROGSI_DATA=$PWD/data ANDROGSI_KERNEL=$PWD/programs EGL_PLATFORM=surfaceless LD_LIBRARY_PATH=$PWD/programs ANDROGSI_ARGS="androgsi.test androidboot.androgsi.test=1 ${{ contains(github.event.head_commit.message, '[inplace]') && 'inplace=on' || '' }}"
+          export ANDROGSI_DATA=$PWD/data ANDROGSI_KERNEL=$PWD/programs EGL_PLATFORM=surfaceless LD_LIBRARY_PATH=$PWD/programs ANDROGSI_ARGS="androgsi.test androidboot.androgsi.test=1" ANDROGSI_ENGINE=${{ contains(github.event.head_commit.message, '[inplace]') && 'fast' || 'usual' }}
           curl -sSfL --retry 3 -o test.apk https://f-droid.org/F-Droid.apk
           boot() {
             for o in ready "wait 60" "apk test.apk" "wait 30" "tap 477 1425" "wait 30" "swipe 360 1500 360 300" "wait 45" "key 172" "wait 45" $(seq 20) end; do case "$o" in [0-9]*) printf "swipe 360 1300 360 500\nwait 1\nswipe 360 500 360 1300\nwait 1\n";; *) echo "$o";; esac; done |
@@ -217,7 +217,7 @@ jobs:
           # First with the kernel of an older run (roms.json), on the same computer: they differ too much to compare two.
           if [ -n "${{ matrix.before }}" ]; then
             mkdir before; cp -r programs older; rm older/lib{kernel,stub}.so; gh run download "${{ matrix.before }}" -n kernel -D k; cp k/lib{kernel,stub}.so older/; chmod +x older/*
-            ANDROGSI_KERNEL=$PWD/older boot before
+            ANDROGSI_ENGINE=usual ANDROGSI_KERNEL=$PWD/older boot before
             echo "====== the kernel of run ${{ matrix.before }}"; grep -E '^(apk|stuck|androgsi:|INFO speed)|androgsi: (stage|busy|compiled)|Fatal signal' before/run.txt; echo "====== this one's"
             rm data/os/1/data.img data/os/1/metadata.img # as before its first start
           fi
