@@ -120,6 +120,28 @@ fn connect(hap: bool) -> ! {
     }
 }
 
+/// For the test: whether the code that all programs share stays what it is in memory. Where it changes, each of them ends.
+fn watch() {
+    let folder = |d: &str, end: &str| std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.to_string_lossy().ends_with(end)).collect::<Vec<_>>();
+    let mut files = folder("/system/framework/arm64", ".oat");
+    files.extend(folder("/data/misc/apexdata/com.android.art/dalvik-cache/arm64", ".oat"));
+    files.extend(["/apex/com.android.art/lib64/libart.so", "/apex/com.android.runtime/lib64/bionic/libc.so", "/system/lib64/libandroid_runtime.so", "/system/lib64/libhwui.so", "/system/lib64/libbinder.so"].map(std::path::PathBuf::from));
+    let mut known: Vec<_> = files.into_iter().filter_map(|p| Some((std::fs::read(&p).ok()?, p))).collect();
+    say(&format!("watch: {} files, {} MB", known.len(), known.iter().map(|k| k.0.len()).sum::<usize>() >> 20));
+    for round in 0.. {
+        std::thread::sleep(Duration::from_secs(2));
+        for (was, path) in &mut known {
+            let Ok(now) = std::fs::read(&*path) else { continue };
+            let bad: Vec<_> = (0..was.len().min(now.len())).step_by(4096).filter(|&at| was[at..(at + 4096).min(was.len())] != now[at..(at + 4096).min(now.len())]).collect();
+            if bad.is_empty() && was.len() == now.len() { continue; }
+            let at = bad.first().copied().unwrap_or(0);
+            say(&format!("watch: CHANGED {} ({} MB, now {}), {} pages, first at {at:#x}: {:x?} was {:x?}; zeros: {}", path.display(), was.len() >> 20, now.len(), bad.len(), &now[at..at + 32], &was[at..at + 32], bad.iter().filter(|&&a| now[a..(a + 4096).min(now.len())].iter().all(|b| *b == 0)).count()));
+            *was = now;
+        }
+        if round % 15 == 0 { let m = std::fs::read_to_string("/proc/meminfo").unwrap_or_default(); say(&format!("watch: {}", m.lines().filter(|l| ["MemFree", "MemAvail", "Cached", "AnonPages", "SwapFree", "Shmem:"].iter().any(|k| l.starts_with(k))).map(|l| l.split_whitespace().take(2).collect::<Vec<_>>().join("")).collect::<Vec<_>>().join(" "))); }
+    }
+}
+
 /// Turns the apps that draw all the time into machine code. A GSI brings them without it, and Android would do it only on a charger
 /// at night. They run it from their next start on.
 fn compile() {
@@ -205,6 +227,7 @@ fn main() {
     timezone();
     // For the test: videos on the graphics card (vendor/yuv.c), and what is on the screen after its swipe.
     if prop("ro.boot.androgsi.test") == "1" {
+        std::thread::spawn(watch);
         std::thread::spawn(|| {
             let sh = |line: &str| if let Ok(o) = Command::new("/system/bin/sh").args(["-c", line]).output() { String::from_utf8_lossy(&o.stdout).lines().for_each(say); };
             if prop("ro.hardware.egl") == "mesa" { sh("timeout 90 /vendor/bin/androgsi-yuv 2>&1 || echo yuv: WRONG: ended with $?"); }
