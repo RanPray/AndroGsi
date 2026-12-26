@@ -9,5 +9,6 @@
   {"rom": "crdroid-13", "graphics": "gpu", "url": "https://github.com/Doze-off/crdroid_gsi_treble/releases/download/2026-12-02/crDroid-13.1-GSI_treble_arm64-ab-VANILLA-20261202.img.xz"},
   {"rom": "evolution-x-11", "graphics": "cpu", "url": "https://github.com/Doze-off/EvoX_treble/releases/download/2026-09-20/EvoX-11.11-GSI_treble_arm64-ab-VANILLA-20260920.img.xz"},
   {"rom": "infinity-x-4", "graphics": "cpu", "url": "https://github.com/Doze-off/ProjectInfinity-X_gsi/releases/download/2026-12-05/Infinity-X-4.3-GSI_treble_arm64-ab-VANILLA-Official-20261205.img.xz"},
-  {"rom": "xos-17", "graphics": "gpu", "slow": "https://pixeldrain.com/api/file/STGA471K"}
+  {"rom": "xos-17", "graphics": "gpu", "slow": "https://pixeldrain.com/api/file/STGA471K"},
+  {"rom": "xos-17", "graphics": "cpu", "slow": "https://pixeldrain.com/api/file/STGA471K"}
 ]
