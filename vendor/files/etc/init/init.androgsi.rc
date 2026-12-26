@@ -84,7 +84,8 @@ service androgsi-log /system/bin/logcat -b main,system,crash -v tag -f /dev/ttyS
 # Puts APKs from the app into the system.
 service androgsi-agent /vendor/bin/androgsi-agent
     disabled
-    user shell
+    # One UI lets the shell switch off none of its apps.
+    user root
     group shell inet readproc
     seclabel u:r:init:s0
 
