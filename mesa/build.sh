@@ -8,7 +8,7 @@ B=$(echo "$NDK"/toolchains/llvm/prebuilt/*/bin)
 U=https://archive.ubuntu.com/ubuntu/pool/main
 get() { curl -sSfL --retry 3 -o "$1" "$2"; echo "$3  $1" | sha256sum -c -; mkdir -p "$4"; tar xf "$1" -C "$4" --strip-components=1; }
 get mesa.tar.xz $U/m/mesa/mesa_25.2.8.orig.tar.xz 097842f3e49d996868b38688db87b006f7d4541e93ce86d2f341d8b3e7be7c93 mesa
-python3 "$HERE/half.py" mesa
+patch -s -d mesa -p1 < "$HERE/androgsi.patch"
 get drm.tar.xz $U/libd/libdrm/libdrm_2.4.125.orig.tar.xz d4bae92797a50f81a93524762e0410a49cd84cfa0f997795bc0172ac8fb1d96a drm
 
 cat > cross.txt <<C

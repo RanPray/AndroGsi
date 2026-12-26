@@ -1,0 +1,140 @@
+--- a/src/vrend_renderer.c
++++ b/src/vrend_renderer.c
+@@ -1222,7 +1222,7 @@
+ 
+ static void vrend_destroy_sampler_view(struct vrend_sampler_view *samp)
+ {
+-   if (samp->texture->id != samp->id)
++   if (samp->texture->id != samp->id && !samp->texture->plane_count)
+       glDeleteTextures(1, &samp->id);
+    vrend_resource_reference(&samp->texture, NULL);
+    free(samp);
+@@ -2697,7 +2697,9 @@
+       view->srgb_decode = GL_SKIP_DECODE_EXT;
+    }
+ 
+-   if (!has_bit(view->texture->storage_bits, VREND_STORAGE_GL_BUFFER)) {
++   if ((val0 & 0xffff) < res->plane_count) {
++      view->id = res->planes[val0 & 0xffff].id;
++   } else if (!has_bit(view->texture->storage_bits, VREND_STORAGE_GL_BUFFER)) {
+       enum virgl_formats format;
+       bool needs_view = false;
+ 
+@@ -8614,6 +8616,9 @@
+       glDeleteRenderbuffers(1, &res->rbo_id);
+    }
+ 
++   for (uint32_t i = 0; i < res->plane_count; i++)
++      glDeleteTextures(1, &res->planes[i].id);
++
+    if (has_bit(res->storage_bits, VREND_STORAGE_GL_MEMOBJ)) {
+       glDeleteMemoryObjectsEXT(1, &res->memobj);
+    }
+@@ -9555,6 +9560,68 @@
+    return 0;
+ }
+ 
++/* A program in the guest wrote the picture: bring the planes up to date from its memory. */
++static void vrend_resource_upload_planes(struct vrend_resource *res)
++{
++   GLint before;
++
++   if (!res->plane_count)
++      return;
++   glGetIntegerv(GL_TEXTURE_BINDING_2D, &before);
++   for (uint32_t i = 0; i < res->plane_count; i++) {
++      const struct vrend_plane *p = &res->planes[i];
++      /* Two planes: the second holds U and V in turn. */
++      const unsigned pixel = res->plane_count == 2 && i ? 2 : 1;
++      const uint64_t size = (uint64_t)p->stride * (p->height - 1) + p->width * pixel;
++      void *data;
++
++      if (!res->iov || p->offset + size > vrend_get_iovec_size(res->iov, res->num_iovs) || !(data = malloc(size)))
++         continue;
++      vrend_read_from_iovec(res->iov, res->num_iovs, p->offset, data, size);
++      glBindTexture(GL_TEXTURE_2D, p->id);
++      glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
++      glPixelStorei(GL_UNPACK_ROW_LENGTH, p->stride / pixel);
++      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, p->width, p->height, pixel == 2 ? GL_RG : GL_RED, GL_UNSIGNED_BYTE, data);
++      glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
++      glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
++      free(data);
++   }
++   glBindTexture(GL_TEXTURE_2D, before);
++}
++
++/* The guest's driver says how the planes lie in a buffer that this side knows only as one tall picture of bytes. All are 4:2:0. */
++static int vrend_resource_set_planes(struct vrend_context *ctx, struct vrend_resource *res,
++                                     const struct vrend_renderer_resource_set_type_args *args)
++{
++   if (args->plane_count < 2 || args->plane_count > 3 || res->plane_count || !res->iov)
++      return 0;
++   for (uint32_t i = 0; i < args->plane_count; i++) {
++      const uint32_t w = args->width >> (i ? 1 : 0), h = args->height >> (i ? 1 : 0), pixel = args->plane_count == 2 && i ? 2 : 1;
++      if (!w || !h || w > 16384 || h > 16384 || args->plane_strides[i] < w * pixel || args->plane_strides[i] > 65536)
++         return EINVAL;
++      res->planes[i] = (struct vrend_plane) { 0, w, h, args->plane_strides[i], args->plane_offsets[i] };
++   }
++   GLint before;
++   if (!vrend_hw_switch_context(ctx, true))
++      return EINVAL;
++   glGetIntegerv(GL_TEXTURE_BINDING_2D, &before);
++   for (uint32_t i = 0; i < args->plane_count; i++) {
++      const bool two = args->plane_count == 2 && i;
++      glGenTextures(1, &res->planes[i].id);
++      glBindTexture(GL_TEXTURE_2D, res->planes[i].id);
++      glTexImage2D(GL_TEXTURE_2D, 0, two ? GL_RG8 : GL_R8, res->planes[i].width, res->planes[i].height, 0,
++                   two ? GL_RG : GL_RED, GL_UNSIGNED_BYTE, NULL);
++      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
++      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
++      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
++   }
++   glBindTexture(GL_TEXTURE_2D, before);
++   res->plane_count = args->plane_count;
++   vrend_resource_upload_planes(res);
++   return 0;
++}
++
+ static int vrend_renderer_transfer_internal(struct vrend_context *ctx,
+                                             struct vrend_resource *res,
+                                             const struct vrend_transfer_info *info,
+@@ -9597,8 +9664,12 @@
+    }
+ 
+    switch (transfer_mode) {
+-   case VIRGL_TRANSFER_TO_HOST:
+-      return vrend_renderer_transfer_write_iov(ctx, res, iov, num_iovs, info);
++   case VIRGL_TRANSFER_TO_HOST: {
++      const int ret = vrend_renderer_transfer_write_iov(ctx, res, iov, num_iovs, info);
++      if (iov == res->iov)
++         vrend_resource_upload_planes(res);
++      return ret;
++   }
+    case VIRGL_TRANSFER_FROM_HOST:
+       return vrend_renderer_transfer_send_iov(ctx, res, iov, num_iovs, info);
+ 
+@@ -12859,8 +12930,9 @@
+ 
+    /* either a bad res_id or the resource is already typed */
+    if (!res) {
+-      if (vrend_renderer_ctx_res_lookup(ctx, res_id))
+-         return 0;
++      struct vrend_resource *typed = vrend_renderer_ctx_res_lookup(ctx, res_id);
++      if (typed)
++         return vrend_resource_set_planes(ctx, typed, args);
+ 
+       vrend_report_context_error(ctx, VIRGL_ERROR_CTX_ILLEGAL_RESOURCE, res_id);
+       return EINVAL;
+--- a/src/vrend_renderer.h
++++ b/src/vrend_renderer.h
+@@ -97,6 +97,9 @@
+    uint64_t mipmap_offsets[VR_MAX_TEXTURE_2D_LEVELS];
+    void *gbm_bo, *egl_image;
+    void *aux_plane_egl_image[VIRGL_GBM_MAX_PLANES];
++   /* AndroGsi: a planar YUV picture in guest memory, each plane as a texture of its own (vrend_resource_set_planes). */
++   struct vrend_plane { GLuint id; uint32_t width, height, stride, offset; } planes[VIRGL_GBM_MAX_PLANES];
++   uint32_t plane_count;
+ #ifdef WIN32
+    ID3D11Texture2D *d3d_tex2d;
+ #endif

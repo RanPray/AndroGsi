@@ -2,6 +2,7 @@
 # build.sh <out folder> [here]: virglrenderer, which carries out the system's OpenGL on the phone's own OpenGL ES, for Android arm64.
 # NDK: the Android NDK. Needs meson, ninja, pkg-config, curl. Its EGL part is left out: the app makes the contexts (rust/src/virgl.rs).
 set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$1"; O=$(cd "$1" && pwd); W=${WORK:-$(mktemp -d)}; cd "$W"
 B=$(echo "${NDK:-}"/toolchains/llvm/prebuilt/*/bin); CC=$B/aarch64-linux-android28-clang
 U=https://archive.ubuntu.com/ubuntu/pool/main
@@ -10,6 +11,8 @@ get() { curl -sSfL --retry 3 -o "$1" "$2"; echo "$3  $1" | sha256sum -c -; mkdir
 get epoxy.tar.gz $U/libe/libepoxy/libepoxy_1.5.10.orig.tar.gz a7ced37f4102b745ac86d6a70a9da399cc139ff168ba6b8002b4d8d43c900c15 epoxy
 get virgl.tar.bz2 $U/v/virglrenderer/virglrenderer_1.0.0.orig.tar.bz2 b27b9b84c3a9ab62f87152e624914f150c6e582d0798b06d80d91e4a8aab3705 virgl
 
+# Planar YUV pictures, as videos are, from the memory of the guest.
+patch -s -d virgl -p1 < "$HERE/androgsi.patch"
 # Blending with two colours of one shader: Adreno's OpenGL ES says it can, and then refuses the program. Without it Mesa offers it to no one.
 sed -i 's/FEAT(dual_src_blend, 33, UNAVAIL,  "GL_ARB_blend_func_extended", "GL_EXT_blend_func_extended" )/FEAT(dual_src_blend, 33, UNAVAIL,  "GL_ARB_blend_func_extended" )/' virgl/src/vrend_renderer.c
 grep -q 'FEAT(dual_src_blend, 33, UNAVAIL,  "GL_ARB_blend_func_extended" )' virgl/src/vrend_renderer.c

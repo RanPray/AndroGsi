@@ -68,6 +68,8 @@ readelf --dyn-syms -W lib64/androgsi/*.so | grep -oE 'UND AApex[A-Za-z_]+' | sor
 "$CXX" -O2 -static-libstdc++ -o bin/hw/android.hardware.audio.service "$HERE/audio.cpp"
 setfattr -h -n security.selinux -v u:object_r:hal_audio_default_exec:s0 bin/hw/android.hardware.audio.service
 
+# For the test alone: videos on the graphics card (yuv.c).
+"${CXX%++}" -O2 -Wall -o bin/androgsi-yuv "$HERE/yuv.c" -lEGL -lGLESv2 -lnativewindow
 cp -r "$HERE"/files/. .
 # New systems' lists of VNDKs hold no 34, and Android then warns about the device at each start.
 python3 - etc/vintf/compatibility_matrix.xml <<'P'
@@ -82,7 +84,7 @@ cd ..; umount n; python3 "$HERE/unused.py" v
 # The labels of the policy: every new file gets that of its folder's kind.
 label() { find "$1" -exec sh -c 'for f; do getfattr -h -n security.selinux "$f" > /dev/null 2>&1 || setfattr -h -n security.selinux -v "$0" "$f"; done' "$2" {} +; }
 label v/etc u:object_r:vendor_configs_file:s0; label v/lib64 u:object_r:same_process_hal_file:s0; label v u:object_r:vendor_file:s0
-chown 0:2000 v/bin/androgsi-agent v/bin/hw/*; chmod 755 v/bin/hw/*; chown -R 0:0 v/etc/init v/etc/vintf v/etc/fstab.androgsi v/lib64
+chown 0:2000 v/bin/androgsi-* v/bin/hw/*; chmod 755 v/bin/hw/*; chown -R 0:0 v/etc/init v/etc/vintf v/etc/fstab.androgsi v/lib64
 chmod 644 v/etc/init/*.rc v/etc/vintf/manifest/*.xml v/etc/fstab.androgsi v/lib64/*.so v/lib64/androgsi/*.so
 (cd v; for d in bin bin/hw etc/init etc/vintf/manifest lib64/egl lib64/hw lib64/androgsi etc/permissions overlay; do echo "$d: $(ls $d | tr '\n' ' ')"; done; file bin/* bin/hw/* | grep 32-bit || true)
 mkfs.erofs -zlzma,109 -C1048576 -T0 "$OUT/libvendor.so" v | tail -3

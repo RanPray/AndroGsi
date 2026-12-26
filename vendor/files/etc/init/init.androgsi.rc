@@ -75,11 +75,14 @@ service vendor.audio-hal /vendor/bin/hw/android.hardware.audio.service
     stdio_to_kmsg
 
 # The system's own log goes to the app, which keeps it for `Share the log`.
-service androgsi-log /system/bin/logcat -b main,system,crash -v tag -f /dev/ttyS1 SystemServiceRegistry:F cutils-trace:F ActivityThread:F libprocessgroup:F AssociatedDevice:F artd:I ArtService:I VintfObject:W dex2oat64:I SystemServerTiming:D ${ro.boot.androgsi.log:-*:E}
+service androgsi-log /system/bin/logcat -b main,system,crash -v tag -f /dev/ttyS1 SystemServiceRegistry:F cutils-trace:F ActivityThread:F libprocessgroup:F AssociatedDevice:F artd:I ArtService:I VintfObject:W EGL-DRI2:W dex2oat64:I SystemServerTiming:D ${ro.boot.androgsi.log:-*:E}
     class core
     user root
     group root logd
     seclabel u:r:init:s0
+
+on property:sys.boot_completed=1 && property:ro.boot.androgsi.test=1
+    exec_background u:r:init:s0 shell graphics -- /vendor/bin/androgsi-yuv
 
 # Puts APKs from the app into the system.
 service androgsi-agent /vendor/bin/androgsi-agent

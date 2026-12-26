@@ -1,0 +1,101 @@
+--- a/src/egl/drivers/dri2/platform_android.c
++++ b/src/egl/drivers/dri2/platform_android.c
+@@ -104,6 +104,10 @@
+       img = droid_create_image_from_buffer_info(
+          dri2_dpy, buf->width, buf->height, &buf_info, &color_info, priv);
+    }
++   if (!img)
++      _eglLog(_EGL_WARNING, "no image from a buffer of format 0x%x: %.4s, %d planes, files %d %d %d, offsets %d %d %d, strides %d %d %d",
++              buf->format, (const char *)&buf_info.drm_fourcc, buf_info.num_planes, buf_info.fds[0], buf_info.fds[1], buf_info.fds[2],
++              buf_info.offsets[0], buf_info.offsets[1], buf_info.offsets[2], buf_info.strides[0], buf_info.strides[1], buf_info.strides[2]);
+ 
+    return img;
+ }
+--- a/src/gallium/drivers/virgl/virgl_resource.c
++++ b/src/gallium/drivers/virgl/virgl_resource.c
+@@ -741,7 +741,8 @@
+    }
+ 
+    /* do not use winsys returns for guest storage info of classic resource */
+-   if (!res->blob_mem) {
++   const bool planar = plane || (templ && templ->next);
++   if (!res->blob_mem && !planar) {
+       winsys_stride = 0;
+       plane_offset = 0;
+       modifier = 0;
+@@ -764,7 +765,7 @@
+       res->use_staging = 1;
+ 
+    /* assign blob resource a type in case it was created untyped */
+-   if (res->blob_mem && plane == 0 &&
++   if ((res->blob_mem || planar) && plane == 0 &&
+        (vs->caps.caps.v2.host_feature_check_version >= 18 ||
+ 	(vs->caps.caps.v2.capability_bits_v2 & VIRGL_CAP_V2_UNTYPED_RESOURCE))) {
+       uint32_t plane_strides[VIRGL_MAX_PLANE_COUNT];
+@@ -788,8 +789,10 @@
+             return NULL;
+          }
+ 
+-         plane_strides[plane_count] = plane->metadata.stride[0];
+-         plane_offsets[plane_count] = plane->metadata.plane_offset;
++         if (plane->metadata.plane >= VIRGL_MAX_PLANE_COUNT)
++            break;
++         plane_strides[plane->metadata.plane] = plane->metadata.stride[0];
++         plane_offsets[plane->metadata.plane] = plane->metadata.plane_offset;
+          plane_count++;
+          iter = iter->next;
+       } while (iter);
+--- a/src/gallium/winsys/virgl/drm/virgl_drm_winsys.c
++++ b/src/gallium/winsys/virgl/drm/virgl_drm_winsys.c
+@@ -584,7 +584,8 @@
+    *blob_mem = info_arg.blob_mem;
+ 
+    res->size = info_arg.size;
+-   res->maybe_untyped = info_arg.blob_mem ? true : false;
++   /* AndroGsi: of a picture in several planes, virglrenderer is told where they lie (virgl_resource_from_handle). */
++   res->maybe_untyped = info_arg.blob_mem || whandle->plane;
+    pipe_reference_init(&res->reference, 1);
+    p_atomic_set(&res->external, true);
+    res->num_cs_references = 0;
+--- a/src/mesa/main/shaderapi.c
++++ b/src/mesa/main/shaderapi.c
+@@ -2155,6 +2155,13 @@
+    }
+ #endif /* ENABLE_SHADER_CACHE */
+ 
++   static const char none[] = "#error No extension available for FP16.", wide[] = "#define float16_t float\n#define f16vec2 vec2\n#define f16vec3 vec3\n#define f16vec4 vec4\n#define f16mat2 mat2\n#define f16mat3 mat3\n#define f16mat4 mat4\n";
++   char *at = strstr(source, none), *whole = at ? malloc(strlen(source) + sizeof(wide)) : NULL;
++   if (whole) {
++      sprintf(whole, "%.*s%s%s", (int)(at - source), source, wide, at + sizeof(none) - 1);
++      free(source);
++      source = whole;
++   }
+    set_shader_source(sh, source, original_blake3);
+ 
+    free(offsets);
+--- a/src/util/u_gralloc/u_gralloc_cros_api.c
++++ b/src/util/u_gralloc/u_gralloc_cros_api.c
+@@ -11,6 +11,7 @@
+ #include <string.h>
+ #include <hardware/gralloc.h>
+ 
++#include "drm-uapi/drm_fourcc.h"
+ #include "util/log.h"
+ #include "util/u_memory.h"
+ 
+@@ -56,11 +57,13 @@
+ 
+    if (gr_mod->perform(gr_mod, CROS_GRALLOC_DRM_GET_BUFFER_INFO, hnd->handle,
+                        &info) == 0) {
+-      out->drm_fourcc = info.drm_fourcc;
++      /* AndroGsi: Android's own YV12, which minigbm knows by a name of its own ('9997'). */
++      out->drm_fourcc = info.drm_fourcc == 0x37393939 ? DRM_FORMAT_YVU420 : info.drm_fourcc;
+       out->modifier = info.modifier;
+       out->num_planes = info.num_fds;
+       for (int i = 0; i < out->num_planes; i++) {
+-         out->fds[i] = info.fds[i];
++         /* AndroGsi: the planes lie in one buffer, and it may be named once. */
++         out->fds[i] = info.fds[i] >= 0 ? info.fds[i] : info.fds[0];
+          out->offsets[i] = info.offset[i];
+          out->strides[i] = info.stride[i];
+       }
