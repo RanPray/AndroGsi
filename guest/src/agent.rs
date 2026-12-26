@@ -102,7 +102,6 @@ fn main() {
         if let Err(e) = gpu_memory() { println!("androgsi: no count of the GPU's memory: {e}"); std::process::exit(1); }
         return;
     }
-    // A screen that went dark has no button here to wake it.
     // The phone's own lock turns the screen off; One UI minds only the second line. Bluetooth has no hardware behind it: off, and with a
     // name and an address, for which Android would turn it on at each start.
     for line in ["settings put global stay_on_while_plugged_in 15", "settings put system screen_off_timeout 2147483647",
@@ -116,7 +115,12 @@ fn main() {
         cmd("settings put secure user_setup_complete 1");
         cmd("settings put global device_provisioned 1");
     }
+    // What went dark meanwhile has no button here.
+    cmd("input keyevent 224");
     timezone();
+    if let Ok(o) = Command::new("/system/bin/sh").args(["-c", "[ \"$(getprop ro.boot.androgsi.test)\" != 1 ] || timeout 90 /vendor/bin/androgsi-yuv 2>&1 || echo yuv: WRONG: ended with $?"]).output() {
+        String::from_utf8_lossy(&o.stdout).lines().for_each(say);
+    }
     std::thread::spawn(busiest);
     std::thread::spawn(compile);
     // The router of the virtual network is the app; it answers this port itself.

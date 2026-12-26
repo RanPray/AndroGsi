@@ -1,30 +1,16 @@
 // yuv: a check for the test. Videos reach the screen as buffers with a plane of brightness and two of colour. Fills one from the CPU,
-// draws it with OpenGL as SurfaceFlinger does, twice with other colours, and says in the kernel's log whether they came out right.
+// draws it with OpenGL as SurfaceFlinger does, twice with other colours, and says whether they came out right.
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES2/gl2.h>
 #include <GLES2/gl2ext.h>
 #include <android/hardware_buffer.h>
-#include <fcntl.h>
-#include <stdarg.h>
 #include <stdio.h>
-#include <stdlib.h>
-#include <unistd.h>
 
 #define W 390 // no multiple of any alignment
 #define H 262
 
-static void say(const char *f, ...) {
-    char s[300];
-    va_list a;
-    va_start(a, f);
-    int n = snprintf(s, sizeof s, "<2>androgsi: yuv: ");
-    vsnprintf(s + n, sizeof s - n, f, a);
-    va_end(a);
-    int k = open("/dev/kmsg", O_WRONLY);
-    dprintf(k, "%s", s);
-    close(k);
-}
+#define say(...) (printf("yuv: " __VA_ARGS__), puts(""))
 
 static GLuint shader(GLenum kind, const char *source) {
     GLuint s = glCreateShader(kind);
