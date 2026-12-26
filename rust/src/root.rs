@@ -36,6 +36,10 @@ front() { for i in "$@"; do for g in cpuset cpuctl; do echo "$i" > "$R/dev/$g/to
 trap undo EXIT; trap exit HUP PIPE TERM
 "#;
 
+/// A hypervisor, or a kernel with all a container needs. Reads alone.
+const WAYS: &str = r#"uname -r; for f in $R/dev/kvm $R/dev/gunyah; do [ -e "$f" ] && echo "$f"; done; getprop ro.boot.hypervisor.vm.supported | sed 's/^/vm=/'; getprop ro.boot.hypervisor.protected_vm.supported | sed 's/^/protected_vm=/'
+gzip -dc $R/proc/config.gz | grep -E '^CONFIG_(PID_NS|IPC_NS|UTS_NS|NET_NS|USER_NS|SYSVIPC|DEVTMPFS|VETH|ANDROID_BINDERFS|GUNYAH[A-Z_]*|KVM|VIRTUALIZATION|MODVERSIONS|MODULE_SIG_FORCE)='"#;
+
 struct Shell { child: Child, to: Option<ChildStdin>, from: BufReader<ChildStdout> }
 impl Shell {
     fn open(program: &str, base: &str) -> Option<Shell> {
@@ -90,6 +94,8 @@ pub fn check_now() -> bool {
         name = shell.as_mut().and_then(&mut look);
         log::info!("root: {name:?}");
     }
+    // What this phone could run a ROM with in place of the kernel in the app: for the log only.
+    if let Some(found) = shell.as_mut().filter(|_| name.is_some()).and_then(|s| s.ask(WAYS)) { log::info!("root: ways to run a ROM: {}", found.split_whitespace().collect::<Vec<_>>().join(" ")); }
     if name.is_none() { *shell = None; }
     let yes = name.is_some();
     *ACCESS.lock().unwrap() = name.map_or(Access::No, Access::Yes);
