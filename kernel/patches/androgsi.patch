@@ -1,5 +1,5 @@
 diff --git a/arch/arm64/um/Kconfig b/arch/arm64/um/Kconfig
-index b9efdab28..1589c0f87 100644
+index b9efdab28..72ea225b2 100644
 --- a/arch/arm64/um/Kconfig
 +++ b/arch/arm64/um/Kconfig
 @@ -18,6 +18,13 @@ config UML_ARM64
@@ -16,7 +16,16 @@ index b9efdab28..1589c0f87 100644
  	select ARCH_USE_QUEUED_RWLOCKS
  	select ARCH_USE_QUEUED_SPINLOCKS
  	select HAVE_EFFICIENT_UNALIGNED_ACCESS
-@@ -86,6 +93,14 @@ config UML_ARM64
+@@ -51,6 +58,8 @@ config UML_ARM64
+ 	# value nor a child_tidptr -- it is threads, and therefore glibc, that
+ 	# make it visible.
+ 	select CLONE_BACKWARDS
++	select GENERIC_GETTIMEOFDAY
++	select GENERIC_VDSO_OVERFLOW_PROTECT
+ 	#
+ 	# 16 KB pages, because the port has to run on them: Android 15 and later
+ 	# ship 16 KB kernels, and a UML guest's PAGE_SIZE cannot be smaller than
+@@ -86,6 +95,14 @@ config UML_ARM64
  config 64BIT
  	def_bool y
  
@@ -31,6 +40,134 @@ index b9efdab28..1589c0f87 100644
  # Defined, not selected: these are per-architecture symbols with no central
  # definition, exactly as arch/x86/um/Kconfig defines GENERIC_HWEIGHT.
  config GENERIC_HWEIGHT
+diff --git a/arch/arm64/um/Makefile b/arch/arm64/um/Makefile
+index 751ffdb72..aad39c0e6 100644
+--- a/arch/arm64/um/Makefile
++++ b/arch/arm64/um/Makefile
+@@ -5,7 +5,7 @@
+ 
+ obj-y = bugs.o cpuinfo.o delay.o fault.o mem.o ptrace.o \
+ 	setjmp_aarch64.o signal.o stub_segv.o syscalls.o \
+-	sys_call_table.o sysrq.o tls.o \
++	sys_call_table.o sysrq.o time.o tls.o \
+ 	subarch.o os-Linux/ vdso/
+ 
+ # Module loading is the parent architecture's, reused rather than reimplemented.
+diff --git a/arch/arm64/um/asm/vdso/clocksource.h b/arch/arm64/um/asm/vdso/clocksource.h
+new file mode 100644
+index 000000000..ec5d672d2
+--- /dev/null
++++ b/arch/arm64/um/asm/vdso/clocksource.h
+@@ -0,0 +1,7 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++#ifndef __ASM_VDSOCLOCKSOURCE_H
++#define __ASM_VDSOCLOCKSOURCE_H
++
++#define VDSO_ARCH_CLOCKMODES	VDSO_CLOCKMODE_ARCHTIMER
++
++#endif
+diff --git a/arch/arm64/um/asm/vdso/gettimeofday.h b/arch/arm64/um/asm/vdso/gettimeofday.h
+new file mode 100644
+index 000000000..ebaa0571d
+--- /dev/null
++++ b/arch/arm64/um/asm/vdso/gettimeofday.h
+@@ -0,0 +1,62 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * The clock for guest programs without a system call, which costs a signal and
++ * two turns with the kernel here: about 40 us on a phone. The host lets programs
++ * read the counter, so guest programs can as well.
++ */
++#ifndef __ASM_VDSO_GETTIMEOFDAY_H
++#define __ASM_VDSO_GETTIMEOFDAY_H
++
++#ifndef __ASSEMBLER__
++
++#include <vdso/clocksource.h>
++#include <asm/unistd.h>
++
++#define VDSO_HAS_CLOCK_GETRES		1
++
++static __always_inline long um_vdso_call(long nr, long a, long b)
++{
++	register long x8 asm("x8") = nr;
++	register long x0 asm("x0") = a;
++	register long x1 asm("x1") = b;
++
++	asm volatile("svc #0" : "+r" (x0) : "r" (x8), "r" (x1) : "memory");
++	return x0;
++}
++
++static __always_inline
++int gettimeofday_fallback(struct __kernel_old_timeval *tv, struct timezone *tz)
++{
++	return um_vdso_call(__NR_gettimeofday, (long)tv, (long)tz);
++}
++
++static __always_inline
++long clock_gettime_fallback(clockid_t clock, struct __kernel_timespec *ts)
++{
++	return um_vdso_call(__NR_clock_gettime, clock, (long)ts);
++}
++
++static __always_inline
++int clock_getres_fallback(clockid_t clock, struct __kernel_timespec *ts)
++{
++	return um_vdso_call(__NR_clock_getres, clock, (long)ts);
++}
++
++static __always_inline u64 um_counter(void)
++{
++	u64 now;
++
++	/* Not before what the program did until here. */
++	asm volatile("isb\n\tmrs %0, cntvct_el0" : "=r" (now) : : "memory");
++	return now;
++}
++
++static __always_inline u64 __arch_get_hw_counter(s32 clock_mode,
++						 const struct vdso_time_data *vd)
++{
++	return um_counter();
++}
++
++#endif /* !__ASSEMBLER__ */
++
++#endif
+diff --git a/arch/arm64/um/asm/vdso/processor.h b/arch/arm64/um/asm/vdso/processor.h
+new file mode 100644
+index 000000000..0310ac19a
+--- /dev/null
++++ b/arch/arm64/um/asm/vdso/processor.h
+@@ -0,0 +1,14 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++#ifndef __ASM_VDSO_PROCESSOR_H
++#define __ASM_VDSO_PROCESSOR_H
++
++#ifdef BUILD_VDSO
++static __always_inline void cpu_relax(void)
++{
++	asm volatile("yield" : : : "memory");
++}
++#else
++#include <asm/processor.h>
++#endif
++
++#endif
+diff --git a/arch/arm64/um/asm/vdso/vsyscall.h b/arch/arm64/um/asm/vdso/vsyscall.h
+new file mode 100644
+index 000000000..eee3fee3a
+--- /dev/null
++++ b/arch/arm64/um/asm/vdso/vsyscall.h
+@@ -0,0 +1,8 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++#ifndef __ASM_VDSO_VSYSCALL_H
++#define __ASM_VDSO_VSYSCALL_H
++
++#include <vdso/datapage.h>
++#include <asm-generic/vdso/vsyscall.h>
++
++#endif
 diff --git a/arch/arm64/um/os-Linux/mcontext.c b/arch/arm64/um/os-Linux/mcontext.c
 index adc1a9cd8..0b0cc05c4 100644
 --- a/arch/arm64/um/os-Linux/mcontext.c
@@ -147,6 +284,217 @@ index 9981ae6e1..7cd3df3a9 100644
  }
  
  /*
+diff --git a/arch/arm64/um/time.c b/arch/arm64/um/time.c
+new file mode 100644
+index 000000000..0533d3bab
+--- /dev/null
++++ b/arch/arm64/um/time.c
+@@ -0,0 +1,32 @@
++// SPDX-License-Identifier: GPL-2.0
++/* The CPU's counter as the clock, so that guest programs can read it themselves. */
++#include <linux/clocksource.h>
++#include <linux/init.h>
++#include <asm/vdso/gettimeofday.h>
++#include <skas.h>
++
++static u64 counter_read(struct clocksource *cs)
++{
++	return um_counter();
++}
++
++static struct clocksource counter = {
++	.name		 = "arch_sys_counter",
++	.rating		 = 400,
++	.read		 = counter_read,
++	.mask		 = CLOCKSOURCE_MASK(56),
++	.flags		 = CLOCK_SOURCE_IS_CONTINUOUS,
++	.vdso_clock_mode = VDSO_CLOCKMODE_ARCHTIMER,
++};
++
++static int __init um_counter_init(void)
++{
++	unsigned long hz;
++
++	/* Set where the host lets a program read it, see check_stub_cycles(). */
++	if (!have_stub_cycles || time_travel_mode != TT_MODE_OFF)
++		return 0;
++	asm("mrs %0, cntfrq_el0" : "=r" (hz));
++	return hz ? clocksource_register_hz(&counter, hz) : 0;
++}
++device_initcall(um_counter_init);
+diff --git a/arch/arm64/um/vdso/Makefile b/arch/arm64/um/vdso/Makefile
+index 390ce4db5..19d1e6430 100644
+--- a/arch/arm64/um/vdso/Makefile
++++ b/arch/arm64/um/vdso/Makefile
+@@ -3,7 +3,9 @@
+ # Building the vDSO image for UML/arm64.
+ 
+ # Objects that go into the vDSO itself
+-vobjs-y := vdso-note.o sigreturn.o
++include $(srctree)/lib/vdso/Makefile.include
++
++vobjs-y := vdso-note.o sigreturn.o vgettimeofday.o
+ 
+ # Objects linked into the UML kernel
+ obj-y += vdso.o vma.o
+@@ -67,6 +69,9 @@ $(vobjs): KBUILD_CFLAGS += $(CFL)
+ 
+ CFLAGS_REMOVE_vdso-note.o = -pg -fprofile-arcs -ftest-coverage
+ CFLAGS_REMOVE_sigreturn.o = -pg -fprofile-arcs -ftest-coverage
++CFLAGS_REMOVE_vgettimeofday.o = -pg -fprofile-arcs -ftest-coverage
++CFLAGS_vgettimeofday.o = -DBUILD_VDSO -DDISABLE_BRANCH_PROFILING -fno-builtin -ffixed-x18 \
++	-Wno-missing-prototypes -include $(c-gettimeofday-y)
+ 
+ KCOV_INSTRUMENT := n
+ KASAN_SANITIZE  := n
+diff --git a/arch/arm64/um/vdso/vdso.lds.S b/arch/arm64/um/vdso/vdso.lds.S
+index 9b0604256..9d32436fd 100644
+--- a/arch/arm64/um/vdso/vdso.lds.S
++++ b/arch/arm64/um/vdso/vdso.lds.S
+@@ -2,25 +2,22 @@
+ /*
+  * Linker script for the UML/arm64 vDSO.
+  *
+- * Deliberately minimal. The only thing UML's guest actually needs from a vDSO
+- * is __kernel_rt_sigreturn (see arch/arm64/um/signal.c); it exports no time
+- * functions, because a UML guest's clock_gettime is a syscall into the UML
+- * kernel, which is a function call, not a trap -- a vDSO fast path would save
+- * nothing and would have to be kept in sync with UML's timekeeping.
++ * __kernel_rt_sigreturn (see arch/arm64/um/signal.c), and the clock, which
++ * programs would otherwise ask the kernel for with a signal and two turns.
+  */
+ 
+ #include <asm/page.h>
++#include <vdso/datapage.h>
++
++#define __VDSO_PAGES	4	/* VDSO_NR_PAGES, checked in vma.c */
+ 
+ OUTPUT_FORMAT("elf64-littleaarch64", "elf64-bigaarch64", "elf64-littleaarch64")
+ OUTPUT_ARCH(aarch64)
+ 
+ SECTIONS
+ {
+-	/*
+-	 * The vDSO is mapped as a single page by arch_setup_additional_pages(),
+-	 * so everything must fit below PAGE_SIZE. PAGE_SIZE, not 4096: on a
+-	 * 16K-page host the guest's page size is 16K too.
+-	 */
++	VDSO_VVAR_SYMS
++
+ 	. = SIZEOF_HEADERS;
+ 
+ 	.hash		: { *(.hash) }			:text
+@@ -63,6 +60,9 @@ VERSION
+ 	LINUX_2.6.39 {
+ 	global:
+ 		__kernel_rt_sigreturn;
++		__kernel_gettimeofday;
++		__kernel_clock_gettime;
++		__kernel_clock_getres;
+ 	local: *;
+ 	};
+ }
+diff --git a/arch/arm64/um/vdso/vgettimeofday.c b/arch/arm64/um/vdso/vgettimeofday.c
+new file mode 100644
+index 000000000..1b6d30bb5
+--- /dev/null
++++ b/arch/arm64/um/vdso/vgettimeofday.c
+@@ -0,0 +1,21 @@
++// SPDX-License-Identifier: GPL-2.0
++/* The Makefile includes lib/vdso/gettimeofday.c before this. */
++
++int __kernel_clock_gettime(clockid_t clock, struct __kernel_timespec *ts);
++int __kernel_gettimeofday(struct __kernel_old_timeval *tv, struct timezone *tz);
++int __kernel_clock_getres(clockid_t clock, struct __kernel_timespec *res);
++
++int __kernel_clock_gettime(clockid_t clock, struct __kernel_timespec *ts)
++{
++	return __cvdso_clock_gettime(clock, ts);
++}
++
++int __kernel_gettimeofday(struct __kernel_old_timeval *tv, struct timezone *tz)
++{
++	return __cvdso_gettimeofday(tv, tz);
++}
++
++int __kernel_clock_getres(clockid_t clock, struct __kernel_timespec *res)
++{
++	return __cvdso_clock_getres(clock, res);
++}
+diff --git a/arch/arm64/um/vdso/vma.c b/arch/arm64/um/vdso/vma.c
+index 4d7f96153..e22c4d6be 100644
+--- a/arch/arm64/um/vdso/vma.c
++++ b/arch/arm64/um/vdso/vma.c
+@@ -12,13 +12,16 @@
+ #include <linux/mm.h>
+ #include <linux/init.h>
+ #include <linux/binfmts.h>
++#include <linux/vdso_datastore.h>
++#include <vdso/datapage.h>
+ #include <asm/page.h>
+ #include <asm/elf.h>
+ 
+ #include "vdso-offsets.h"
+ 
+ unsigned long um_vdso_addr;
+-static struct page *um_vdso;
++static struct page *um_vdso[3];	/* its pages, and the end */
++static unsigned long um_vdso_size;
+ 
+ extern unsigned long task_size;
+ extern char vdso_start[], vdso_end[];
+@@ -35,19 +38,25 @@ unsigned long um_vdso_sigreturn_addr(void)
+ 
+ static int __init init_vdso(void)
+ {
+-	BUG_ON(vdso_end - vdso_start > PAGE_SIZE);
++	unsigned long i;
++
++	BUILD_BUG_ON(VDSO_NR_PAGES != 4);	/* vdso.lds.S */
++	um_vdso_size = PAGE_ALIGN(vdso_end - vdso_start);
++	BUG_ON(um_vdso_size >= sizeof(um_vdso) / sizeof(*um_vdso) * PAGE_SIZE);
+ 
+ 	/*
+ 	 * Immediately below the top of the guest address space, matching where
+ 	 * the real arm64 kernel puts it and where x86 UML puts its own.
+ 	 */
+-	um_vdso_addr = task_size - PAGE_SIZE;
++	um_vdso_addr = task_size - um_vdso_size;
+ 
+-	um_vdso = alloc_page(GFP_KERNEL);
+-	if (!um_vdso)
+-		panic("Cannot allocate vdso\n");
++	for (i = 0; i < um_vdso_size >> PAGE_SHIFT; i++) {
++		um_vdso[i] = alloc_page(GFP_KERNEL);
++		if (!um_vdso[i])
++			panic("Cannot allocate vdso\n");
+ 
+-	copy_page(page_address(um_vdso), vdso_start);
++		copy_page(page_address(um_vdso[i]), vdso_start + i * PAGE_SIZE);
++	}
+ 
+ 	return 0;
+ }
+@@ -59,13 +68,17 @@ int arch_setup_additional_pages(struct linux_binprm *bprm, int uses_interp)
+ 	struct mm_struct *mm = current->mm;
+ 	static struct vm_special_mapping vdso_mapping = {
+ 		.name = "[vdso]",
+-		.pages = &um_vdso,
++		.pages = um_vdso,
+ 	};
+ 
+ 	if (mmap_write_lock_killable(mm))
+ 		return -EINTR;
+ 
+-	vma = _install_special_mapping(mm, um_vdso_addr, PAGE_SIZE,
++	/* The clock's data comes right before it, see vdso.lds.S. */
++	vma = vdso_install_vvar_mapping(mm, um_vdso_addr -
++					VDSO_NR_PAGES * PAGE_SIZE);
++	if (!IS_ERR(vma))
++		vma = _install_special_mapping(mm, um_vdso_addr, um_vdso_size,
+ 				       VM_READ | VM_EXEC |
+ 				       VM_MAYREAD | VM_MAYWRITE | VM_MAYEXEC,
+ 				       &vdso_mapping);
 diff --git a/arch/um/drivers/stdio_console.c b/arch/um/drivers/stdio_console.c
 index 1c239737d..16f358916 100644
 --- a/arch/um/drivers/stdio_console.c

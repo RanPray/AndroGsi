@@ -11,6 +11,7 @@
 #include <sys/mman.h>
 #include <sys/mount.h>
 #include <sys/reboot.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -47,6 +48,16 @@ static void *pages(void *a) {
     }
     return 0;
 }
+// The clock is the same for all threads: none sees a time before one that another has seen.
+static atomic_llong seen; static atomic_int back;
+static void *clocks(void *a) {
+    for (int i = 0; i < 100000; i++) {
+        long long before = seen, t; struct timespec n; clock_gettime(CLOCK_MONOTONIC, &n); t = n.tv_sec * 1000000000LL + n.tv_nsec;
+        if (t < before) back++;
+        while (before < t && !atomic_compare_exchange_weak(&seen, &before, t)) ;
+    }
+    return 0;
+}
 // Where an unknown instruction is, Android 17's compiled code has to be told.
 void unknown(void);
 #ifdef __aarch64__
@@ -73,6 +84,12 @@ int main(int argc, char **argv) {
     for (long i = 0; i < 4; i++) pthread_create(&t[i], 0, pages, (void *)i);
     for (int i = 0; i < 4; i++) { pthread_join(t[i], &r); CHECK(!r, "a page was not ours"); }
     printf("4 x 1000 at once: %.3f s\n", now() - b);
+    b = now(); clocks(0); printf("the clock: %.2f us\n", (now() - b) * 10);
+    for (int i = 0; i < 4; i++) pthread_create(&t[i], 0, clocks, 0);
+    for (int i = 0; i < 4; i++) pthread_join(t[i], 0);
+    CHECK(!back, "%d times before another thread's", back);
+    struct timespec r1, r2; time_t s = time(0); clock_gettime(CLOCK_REALTIME, &r1); syscall(SYS_clock_gettime, CLOCK_REALTIME, &r2);
+    CHECK(r2.tv_sec - s < 2 && r2.tv_sec - r1.tv_sec < 2, "the clock and the kernel's: %ld, %ld", (long)r1.tv_sec, (long)r2.tv_sec);
     // A page that was unmapped belongs to someone else at once.
     where = (char *)0x40000000; stop = 0;
     for (int i = 0; i < 3; i++) pthread_create(&t[i], 0, writer, 0);

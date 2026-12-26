@@ -69,6 +69,7 @@ fn costs() {
     let mut x = 1u64;
     let work = each(1, |_| for _ in 0..20_000_000 { x = std::hint::black_box(x.wrapping_mul(6364136223846793005).wrapping_add(1)); });
     let call = each(5000, |_| unsafe { libc::syscall(libc::SYS_getppid); });
+    let clock = each(5000, |_| { std::hint::black_box(std::time::Instant::now()); });
     let map = each(200, |_| unsafe {
         let p = libc::mmap(std::ptr::null_mut(), 4096, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS, -1, 0);
         if p != libc::MAP_FAILED { *p.cast::<u8>() = 1; libc::munmap(p, 4096); }
@@ -83,7 +84,7 @@ fn costs() {
     let wake = each(500, |_| { let _ = there.send(()); let _ = answer.recv(); });
     drop(there);
     let _ = other.join();
-    say(&format!("costs: 20 million multiplications {:.0} ms; a system call {call:.1} us, a page mapped and unmapped {map:.0} us, a program started {fork:.0} us, a thread woken and back {wake:.0} us", work / 1000.));
+    say(&format!("costs: 20 million multiplications {:.0} ms; a system call {call:.1} us, the clock {clock:.2} us, a page mapped and unmapped {map:.0} us, a program started {fork:.0} us, a thread woken and back {wake:.0} us", work / 1000.));
 }
 
 /// Whether a page that held a program's code before runs the code that is there now. Many phones' CPUs need the kernel's help for
