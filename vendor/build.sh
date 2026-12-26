@@ -69,6 +69,19 @@ readelf --dyn-syms -W lib64/androgsi/*.so | grep -oE 'UND AApex[A-Za-z_]+' | sor
 setfattr -h -n security.selinux -v u:object_r:hal_audio_default_exec:s0 bin/hw/android.hardware.audio.service
 
 cp -r "$HERE"/files/. .
+# No GSI's list of VNDKs holds 34 for sure, and Android then warns about the device at each start.
+python3 - etc/vintf/compatibility_matrix.xml <<'P'
+import re, sys
+s = open(sys.argv[1]).read(); t = re.sub(r'\s*<vendor-ndk>.*?</vendor-ndk>', '', s, flags=re.S); assert s != t; open(sys.argv[1], 'w').write(t)
+P
+# Bluetooth has no hardware behind it, so it is off on the first day: a setting that a vendor side may give. The key serves this file alone.
+SDK=${NDK%/ndk/*}; T=$(ls -d "$SDK"/build-tools/*/ | sort -V | tail -1); mkdir -p ../o/res/values
+echo '<resources><bool name="def_bluetooth_on">false</bool></resources>' > ../o/res/values/a.xml
+echo '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.androgsi.settings"><uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34" /><application android:hasCode="false" /><overlay android:targetPackage="com.android.providers.settings" android:isStatic="true" android:priority="1" /></manifest>' > ../o/a.xml
+"$T/aapt2" compile --dir ../o/res -o ../o/res.zip
+"$T/aapt2" link --manifest ../o/a.xml -I "$(ls "$SDK"/platforms/android-*/android.jar | sort -V | tail -1)" -o ../o/a.apk ../o/res.zip
+openssl req -x509 -newkey rsa:2048 -nodes -days 10950 -subj /CN=AndroGsi -keyout ../o/k.pem -out ../o/c.pem 2> /dev/null; openssl pkcs8 -topk8 -nocrypt -outform DER -in ../o/k.pem -out ../o/k.pk8
+"$T/apksigner" sign --key ../o/k.pk8 --cert ../o/c.pem --out overlay/androgsi-settings.apk ../o/a.apk; rm -r ../o
 install -m 755 "$HERE/../guest/target/aarch64-unknown-linux-musl/release/agent" bin/androgsi-agent
 # A driver for the graphics card, if it was built.
 if [ -d "$HERE/../mesa/out" ]; then rm -rf lib64/egl/libGLES_mesa.so lib64/dri; cp "$HERE"/../mesa/out/egl/* lib64/egl/; cp "$HERE"/../mesa/out/*.so lib64/; fi

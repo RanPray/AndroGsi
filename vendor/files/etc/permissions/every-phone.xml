@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- There is neither a Wi-Fi card nor a USB port, but every phone has them. Without these, the system servers of Samsung and Xiaomi end, and so do apps of Google's. -->
+<!-- There is no Wi-Fi card, no USB port and no Bluetooth, but every phone has them. Without these, the system servers of Samsung and Xiaomi end, and so do apps of Google's. -->
 <permissions>
+    <feature name="android.hardware.bluetooth" />
     <feature name="android.hardware.wifi" />
     <feature name="android.hardware.wifi.direct" />
     <feature name="android.hardware.usb.host" />
