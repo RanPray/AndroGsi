@@ -37,12 +37,16 @@ rm -rf odm; mkdir -p odm/{apex,app,bin,etc/init,firmware,framework,lib,lib64,ove
 p=build.prop
 sed -i -E '/^(ro\.build\.ab_update|ro\.virtual_ab|ro\.rebootescrow|vendor\.(ser\.)?bt|ro\.vendor\.(virtwifi|wifi|fingerprint_virtual|hwcomposer)|wifi\.|wlan\.|persist\.sys\.zram|ro\.oem_unlock|ro\.boot\.dynamic|ro\.crypto\.metadata|ro\.zygote|ro\.bionic\.2nd|dalvik\.vm\.isa\.arm\.|ro\.incremental|ro\.telephony|ro\.cdma|ro\.com\.android\.dataroaming)/d' $p
 sed -i -E 's/^(ro\.product\.vendor\.(brand|manufacturer))=.*/\1=AndroGsi/; s/^(ro\.product\.vendor\.model)=.*/\1=AndroGsi/; s/^(ro\.soc\.model|ro\.product\.board)=.*/\1=androgsi/; s/^(ro\.vendor\.product\.cpu\.abilist(64)?)=.*/\1=arm64-v8a/; s/^(ro\.vendor\.product\.cpu\.abilist32)=.*/\1=/' $p
+# This kernel runs 64-bit programs only. A GSI that says otherwise in its own build.prop has init give up over a missing sysctl.
 cat >> $p <<'P'
 ro.build.ab_update=false
 ro.radio.noril=true
 persist.sys.zram_enabled=0
 ro.crypto.state=unencrypted
 ro.zygote=zygote64
+ro.product.cpu.abilist=arm64-v8a
+ro.product.cpu.abilist32=
+ro.product.cpu.abilist64=arm64-v8a
 dalvik.vm.dex2oat64.enabled=true
 pm.dexopt.first-boot=skip
 ro.setupwizard.mode=DISABLED
