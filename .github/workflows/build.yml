@@ -225,7 +225,7 @@ jobs:
           export ANDROGSI_DATA=$PWD/data ANDROGSI_KERNEL=$PWD/programs EGL_PLATFORM=surfaceless LD_LIBRARY_PATH=$PWD/programs ANDROGSI_ARGS="androgsi.test androidboot.androgsi.test=1"
           curl -sSfL --retry 3 -o test.apk https://f-droid.org/F-Droid.apk
           boot() {
-            for o in ready "wait 60" "apk test.apk" "wait 30" "tap 477 1425" "wait 30" "swipe 360 1500 360 300" "wait 90" $(seq 20) end; do case "$o" in [0-9]*) printf "swipe 360 1300 360 500\nwait 1\nswipe 360 500 360 1300\nwait 1\n";; *) echo "$o";; esac; done |
+            for o in ready "wait 60" "apk test.apk" "wait 30" "tap 477 1425" "wait 30" "swipe 360 1500 360 300" "wait 45" "key 172" "wait 45" $(seq 20) end; do case "$o" in [0-9]*) printf "swipe 360 1300 360 500\nwait 1\nswipe 360 500 360 1300\nwait 1\n";; *) echo "$o";; esac; done |
               TZ=Asia/Jakarta timeout -s KILL 940 rust/target/release/androgsi-cli boot 900 "$1" > "$1/run.txt" 2>&1 || true
           }
           # First with the kernel of an older run (roms.json), on the same computer: they differ too much to compare two.
