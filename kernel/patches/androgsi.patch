@@ -725,7 +725,7 @@ index fcc3c3391..85130c591 100644
  
  #ifndef __ASSEMBLER__
 diff --git a/arch/um/include/shared/os.h b/arch/um/include/shared/os.h
-index 24b56cde2..0144510ab 100644
+index 24b56cde2..d0eb1ea1d 100644
 --- a/arch/um/include/shared/os.h
 +++ b/arch/um/include/shared/os.h
 @@ -196,7 +196,7 @@ extern void report_enomem(void);
@@ -748,6 +748,20 @@ index 24b56cde2..0144510ab 100644
  void syscall_stub_dump_error(struct mm_id *mm_idp);
  int syscall_stub_free_slots(struct mm_id *mm_idp);
  
+@@ -349,11 +353,9 @@ void os_init_smp(void);
+ int os_start_cpu_thread(int cpu);
+ void os_start_secondary(void *arg, jmp_buf *switch_buf);
+ int os_send_ipi(int cpu, int vector);
+-void os_local_ipi_enable(void);
+-void os_local_ipi_disable(void);
++void os_deliver_ipis(void);
+ #else /* !CONFIG_SMP */
+-static inline void os_local_ipi_enable(void) { }
+-static inline void os_local_ipi_disable(void) { }
++static inline void os_deliver_ipis(void) { }
+ #endif /* CONFIG_SMP */
+ 
+ #endif
 diff --git a/arch/um/include/shared/skas/mm_id.h b/arch/um/include/shared/skas/mm_id.h
 index 49d3b8b54..a82356f2d 100644
 --- a/arch/um/include/shared/skas/mm_id.h
@@ -1858,10 +1872,18 @@ index ad6c87d77..d51c982dd 100644
  	 * Every guest mapping is bounded by task_size, and task_size is derived
  	 * from where the *host* put this process's stack. When that derivation
 diff --git a/arch/um/os-Linux/internal.h b/arch/um/os-Linux/internal.h
-index bac9fcc8c..0837e819e 100644
+index bac9fcc8c..62d47bb18 100644
 --- a/arch/um/os-Linux/internal.h
 +++ b/arch/um/os-Linux/internal.h
-@@ -26,7 +26,6 @@ int timer_alarm_pending(void);
+@@ -20,13 +20,13 @@ void check_tmpexec(void);
+  * signal.c
+  */
+ extern __thread int signals_enabled;
+-int timer_alarm_pending(void);
++int os_signals_pending(void);
++void ipi_sig_handler(int sig);
+ 
+ /*
   * skas/process.c
   */
  void wait_stub_done(int pid);
@@ -1940,6 +1962,91 @@ index 6de145f8f..b14004b1a 100644
  
  	while (1) {
  		r = epoll_wait(epollfd, epoll_events, MAX_EPOLL_EVENTS, -1);
+diff --git a/arch/um/os-Linux/signal.c b/arch/um/os-Linux/signal.c
+index 6c993bc8c..da8b45ada 100644
+--- a/arch/um/os-Linux/signal.c
++++ b/arch/um/os-Linux/signal.c
+@@ -67,6 +67,9 @@ static void sig_handler_common(int sig, struct siginfo *si, mcontext_t *mc)
+ #define SIGCHLD_BIT 2
+ #define SIGCHLD_MASK (1 << SIGCHLD_BIT)
+ 
++#define SIGIPI_BIT 3
++#define SIGIPI_MASK (1 << SIGIPI_BIT)
++
+ __thread int signals_enabled;
+ #if IS_ENABLED(CONFIG_UML_TIME_TRAVEL_SUPPORT)
+ static int signals_blocked, signals_blocked_pending;
+@@ -158,9 +161,31 @@ void timer_set_signal_handler(void)
+ 	set_handler(SIGALRM);
+ }
+ 
+-int timer_alarm_pending(void)
++int os_signals_pending(void)
+ {
+-	return !!(signals_pending & SIGALRM_MASK);
++	return signals_pending != 0;
++}
++
++/*
++ * What another CPU wants waits in memory (os_send_ipi()), the signal only says
++ * so. Like the other signals it can then be noted while interrupts are off.
++ * Blocking it instead took two system calls each time the kernel turned them
++ * off and on, which it does all the time.
++ */
++void ipi_sig_handler(int sig)
++{
++	int save_errno = errno;
++
++	if (!signals_enabled) {
++		signals_pending |= SIGIPI_MASK;
++		return;
++	}
++
++	block_signals_trace();
++	os_deliver_ipis();
++	um_set_signals_trace(1);
++
++	errno = save_errno;
+ }
+ 
+ void set_sigstack(void *sig_stack, int size)
+@@ -267,8 +292,6 @@ static inline void __block_signals(void)
+ 	if (!signals_enabled)
+ 		return;
+ 
+-	os_local_ipi_disable();
+-	barrier();
+ 	signals_enabled = 0;
+ }
+ 
+@@ -278,8 +301,6 @@ static inline void __unblock_signals(void)
+ 		return;
+ 
+ 	signals_enabled = 1;
+-	barrier();
+-	os_local_ipi_enable();
+ }
+ 
+ void block_signals(void)
+@@ -339,6 +360,9 @@ void unblock_signals(void)
+ 		__block_signals();
+ 		um_trace_signals_off();
+ 
++		if (save_pending & SIGIPI_MASK)
++			os_deliver_ipis();
++
+ 		/*
+ 		 * Deal with SIGIO first because the alarm handler might
+ 		 * schedule, leaving the pending SIGIO stranded until we come
+@@ -363,7 +387,7 @@ void unblock_signals(void)
+ 
+ 		/* Rerun the loop only if there is still pending SIGIO and not in TIMER handler */
+ 
+-		if (!(signals_pending & SIGIO_MASK) && (signals_active & SIGALRM_MASK))
++		if (!(signals_pending & (SIGIO_MASK | SIGIPI_MASK)) && (signals_active & SIGALRM_MASK))
+ 			return;
+ 
+ 		/* Re-enable signals and trace that we're doing so. */
 diff --git a/arch/um/os-Linux/skas/mem.c b/arch/um/os-Linux/skas/mem.c
 index 66eaddc05..de0281df2 100644
 --- a/arch/um/os-Linux/skas/mem.c
@@ -2048,7 +2155,7 @@ index e40bc4559..4c7165f39 100644
  		UPT_SYSCALL_NR(regs) = -1; /* Assume: It's not a syscall */
  
 diff --git a/arch/um/os-Linux/smp.c b/arch/um/os-Linux/smp.c
-index 18d3858a7..230ab8218 100644
+index 18d3858a7..b2717f716 100644
 --- a/arch/um/os-Linux/smp.c
 +++ b/arch/um/os-Linux/smp.c
 @@ -7,6 +7,9 @@
@@ -2129,12 +2236,158 @@ index 18d3858a7..230ab8218 100644
  
  	uml_start_secondary(data);
  
-@@ -145,4 +202,5 @@ void __init os_init_smp(void)
+@@ -75,7 +132,6 @@ void os_start_secondary(void *arg, jmp_buf *switch_buf)
+ {
+ 	struct cpu_thread_data *data = arg;
+ 
+-	sigaddset(&data->sigset, IPI_SIGNAL);
+ 	sigaddset(&data->sigset, SIGIO);
+ 
+ 	if (sigprocmask(SIG_SETMASK, &data->sigset, NULL) < 0)
+@@ -89,60 +145,46 @@ void os_start_secondary(void *arg, jmp_buf *switch_buf)
+ 	fatal_sigsegv();
+ }
+ 
+-int os_send_ipi(int cpu, int vector)
+-{
+-	union sigval value = { .sival_int = vector };
++/* A bit for each vector that the CPU has not handled yet. */
++static unsigned int ipis[CONFIG_NR_CPUS];
+ 
+-	return pthread_sigqueue(cpu_threads[cpu], IPI_SIGNAL, value);
+-}
+-
+-static void __local_ipi_set(int enable)
+-{
+-	sigset_t sigset;
+-
+-	sigemptyset(&sigset);
+-	sigaddset(&sigset, IPI_SIGNAL);
+-
+-	if (sigprocmask(enable ? SIG_UNBLOCK : SIG_BLOCK, &sigset, NULL) < 0)
+-		panic("%s: sigprocmask failed, errno = %d", __func__, errno);
+-}
+-
+-void os_local_ipi_enable(void)
+-{
+-	__local_ipi_set(1);
+-}
+-
+-void os_local_ipi_disable(void)
++int os_send_ipi(int cpu, int vector)
+ {
+-	__local_ipi_set(0);
++	/* It has been told already, and takes all there is at once. */
++	if (__atomic_fetch_or(&ipis[cpu], 1U << vector, __ATOMIC_SEQ_CST))
++		return 0;
++	return pthread_kill(cpu_threads[cpu], IPI_SIGNAL);
+ }
+ 
+-static void ipi_sig_handler(int sig, siginfo_t *si, void *uc)
++/* With interrupts off. */
++void os_deliver_ipis(void)
+ {
+-	int save_errno = errno;
+-
+-	signals_enabled = 0;
+-	um_trace_signals_off();
++	unsigned int todo = __atomic_exchange_n(&ipis[__curr_cpu], 0, __ATOMIC_SEQ_CST);
+ 
+-	uml_ipi_handler(si->si_value.sival_int);
++	while (todo) {
++		int vector = __builtin_ctz(todo);
+ 
+-	um_trace_signals_on();
+-	signals_enabled = 1;
+-
+-	errno = save_errno;
++		todo &= todo - 1;
++		uml_ipi_handler(vector);
++	}
+ }
+ 
+ void __init os_init_smp(void)
+ {
+ 	struct sigaction action = {
+-		.sa_sigaction = ipi_sig_handler,
+-		.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESTART,
++		.sa_handler = ipi_sig_handler,
++		.sa_flags = SA_ONSTACK | SA_RESTART | SA_NODEFER,
+ 	};
+ 
+-	sigfillset(&action.sa_mask);
++	sigemptyset(&action.sa_mask);
++	sigaddset(&action.sa_mask, SIGIO);
++	sigaddset(&action.sa_mask, SIGWINCH);
++	sigaddset(&action.sa_mask, SIGALRM);
++	sigaddset(&action.sa_mask, SIGCHLD);
+ 
+ 	if (sigaction(IPI_SIGNAL, &action, NULL) < 0)
  		panic("%s: sigaction failed, errno = %d", __func__, errno);
  
  	cpu_threads[0] = pthread_self();
 +	os_pin(0, 0);
  }
+diff --git a/arch/um/os-Linux/time.c b/arch/um/os-Linux/time.c
+index 13ebc8691..4ad2e9559 100644
+--- a/arch/um/os-Linux/time.c
++++ b/arch/um/os-Linux/time.c
+@@ -110,20 +110,21 @@ long long os_nsecs(void)
+ 
+ static __thread int wake_signals;
+ 
++/* What ends the sleep. SIGIO is for the first CPU, the others keep it blocked. */
++static void idle_signals(sigset_t *set)
++{
++	sigemptyset(set);
++	sigaddset(set, SIGALRM);
++	sigaddset(set, IPI_SIGNAL);
++	if (!uml_curr_cpu())
++		sigaddset(set, SIGIO);
++}
++
+ void os_idle_prepare(void)
+ {
+ 	sigset_t set;
+ 
+-	sigemptyset(&set);
+-	sigaddset(&set, SIGALRM);
+-	sigaddset(&set, IPI_SIGNAL);
+-
+-	/*
+-	 * We need to use signalfd rather than sigsuspend in idle sleep
+-	 * because the IPI signal is a real-time signal that carries data,
+-	 * and unlike handling SIGALRM, we cannot simply flag it in
+-	 * signals_pending.
+-	 */
++	idle_signals(&set);
+ 	wake_signals = signalfd(-1, &set, SFD_CLOEXEC);
+ 	if (wake_signals < 0)
+ 		panic("Failed to create signal FD, errno = %d", errno);
+@@ -137,19 +138,13 @@ void os_idle_sleep(void)
+ 	sigset_t set;
+ 
+ 	/*
+-	 * Block SIGALRM while performing the need_resched check.
+-	 * Note that, because IRQs are disabled, the IPI signal is
+-	 * already blocked.
++	 * Disabling IRQs only makes the handlers note a signal. From here to
++	 * the sleep none may come between, and the ones before count.
+ 	 */
+-	sigemptyset(&set);
+-	sigaddset(&set, SIGALRM);
++	idle_signals(&set);
+ 	sigprocmask(SIG_BLOCK, &set, NULL);
+ 
+-	/*
+-	 * Because disabling IRQs does not block SIGALRM, it is also
+-	 * necessary to check for any pending timer alarms.
+-	 */
+-	if (!uml_need_resched() && !timer_alarm_pending())
++	if (!uml_need_resched() && !os_signals_pending())
+ 		os_poll(1, &wake_signals);
+ 
+ 	/* Restore the signal mask. */
 diff --git a/arch/x86/um/os-Linux/mcontext.c b/arch/x86/um/os-Linux/mcontext.c
 index b1580df80..2b640aa98 100644
 --- a/arch/x86/um/os-Linux/mcontext.c
