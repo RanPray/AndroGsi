@@ -240,14 +240,6 @@ jobs:
           head -c 900000 out/run.txt; echo; echo ======; tail -n 150 out/run.txt; cp data/*.log out/
           echo; echo ====== system.log; tail -c 500000 out/system.log
           .github/pictures.sh out; [ -z "${BAD:-}" ]
-      # TEMPORARY: why HyperOS's home screen ends.
-      - if: ${{ !cancelled() && matrix.rom == 'hyperos-4' }}
-        run: |
-          which llvm-objdump-18 > /dev/null || sudo apt-get install -y -q llvm-18 > /dev/null
-          I=data/os/1/system.img; debugfs -R 'stat /system_ext' $I 2>&1 | head -12
-          for d in /system/system_ext /system_ext; do debugfs -R "dump $d/lib64/libhyper_os_flutter.so flutter.so" $I 2>/dev/null; [ -s flutter.so ] && break; done; ls -la flutter.so
-          llvm-objdump-18 -d --no-show-raw-insn --start-address=0xc91d80 --stop-address=0xc92280 flutter.so | tail -n +6
-          strings -a flutter.so | grep -iE 'impeller.*(vulkan|gles)|(ro|persist|debug|sys)\.[a-z_.]*(flutter|impeller|glass|blur|vulkan)|enable-vulkan|MiGlass' | sort -u | head -80
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with: {name: "test-${{ matrix.rom }}-${{ matrix.graphics }}${{ matrix.before && '-compared' }}", path: out}
