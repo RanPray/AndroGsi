@@ -87,15 +87,20 @@ fn busiest() {
 }
 
 /// The phone's time zone, until one was chosen in the ROM.
+fn prop(name: &str) -> String { Command::new("/system/bin/getprop").arg(name).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default() }
+
 fn timezone() {
-    let get = |name: &str| Command::new("/system/bin/getprop").arg(name).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
-    let phone = get("ro.boot.androgsi.timezone");
-    if !phone.is_empty() && matches!(get("persist.sys.timezone").as_str(), "" | "GMT" | "UTC") {
+    let phone = prop("ro.boot.androgsi.timezone");
+    if !phone.is_empty() && matches!(prop("persist.sys.timezone").as_str(), "" | "GMT" | "UTC") {
         let _ = Command::new("/system/bin/cmd").args(["alarm", "set-timezone", &phone]).status();
     }
 }
 
-fn cmd(line: &str) -> bool { Command::new("/system/bin/cmd").args(line.split(' ')).output().is_ok_and(|o| o.status.success()) }
+fn cmd(line: &str) -> bool {
+    let Ok(o) = Command::new("/system/bin/cmd").args(line.split(' ')).output() else { return false };
+    if !o.status.success() { say(&format!("{line}: {}", String::from_utf8_lossy(&[o.stderr, o.stdout].concat()).lines().next().unwrap_or(""))); }
+    o.status.success()
+}
 
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("gpu-memory") {
@@ -118,8 +123,14 @@ fn main() {
     // What went dark meanwhile has no button here.
     cmd("input keyevent 224");
     timezone();
-    if let Ok(o) = Command::new("/system/bin/sh").args(["-c", "[ \"$(getprop ro.boot.androgsi.test)\" != 1 ] || timeout 90 /vendor/bin/androgsi-yuv 2>&1 || echo yuv: WRONG: ended with $?"]).output() {
-        String::from_utf8_lossy(&o.stdout).lines().for_each(say);
+    // For the test: videos on the graphics card (vendor/yuv.c), and what is on the screen after its swipe.
+    if prop("ro.boot.androgsi.test") == "1" {
+        std::thread::spawn(|| {
+            let sh = |line: &str| if let Ok(o) = Command::new("/system/bin/sh").args(["-c", line]).output() { String::from_utf8_lossy(&o.stdout).lines().for_each(say); };
+            if prop("ro.hardware.egl") == "mesa" { sh("timeout 90 /vendor/bin/androgsi-yuv 2>&1 || echo yuv: WRONG: ended with $?"); }
+            std::thread::sleep(Duration::from_secs(170));
+            sh("dumpsys activity activities | grep -E 'ResumedActivity|Hist  #'; dumpsys power | grep -E 'mWakefulness='; settings get secure user_setup_complete; pm list packages -d");
+        });
     }
     std::thread::spawn(busiest);
     std::thread::spawn(compile);
