@@ -86,3 +86,4 @@ This phone uses memory pages of 16 KB. A GSI needs a phone with 4 KB pages.
 This GSI is older than Android 14. AndroGsi starts Android 14 and newer.
 Full CPU speed: no root
 Full CPU speed (root)
+The fast engine failed on this phone. The usual one is in use.

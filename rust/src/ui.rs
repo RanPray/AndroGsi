@@ -637,9 +637,12 @@ impl Ui {
         let gpu = machine::renderer().unwrap_or_else(|| tr!("not told yet").into());
         let soft = gpu.contains("SwiftShader") || gpu.contains("llvmpipe");
         d.fit(Layer::Top, x, y + 75.0, 13.0, FontW::Medium, rgba(if soft { AMBER } else { MUTED }, 1.0), &format!("{}: {gpu}", tr!("Graphics")), w);
+        let slow = machine::engine_failed().is_some();
+        if slow { d.fit(Layer::Top, x, y + 94.0, 13.0, FontW::Medium, rgba(AMBER, 1.0), tr!("The fast engine failed on this phone. The usual one is in use."), w); }
         // The log, its newest line last.
-        let (ly, line) = (y + 102.0, 13.5);
-        let lh = h - 102.0 - 48.0 - 16.0 - 14.0 - self.bottom;
+        let top = if slow { 121.0 } else { 102.0 };
+        let (ly, line) = (y + top, 13.5);
+        let lh = h - top - 48.0 - 16.0 - 14.0 - self.bottom;
         d.rect(Layer::Top, x - 6.0, ly, w + 12.0, lh, 18.0, rgba(0x000000, 0.45));
         let (rows, cols) = (((lh - 18.0) / line) as usize, ((w - 12.0) / d.measure(9.0, FontW::Mono, "0")) as usize);
         {

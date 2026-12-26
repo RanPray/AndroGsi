@@ -6,7 +6,7 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed};
 use std::sync::Mutex;
 
 #[derive(Clone, PartialEq, Debug)]
@@ -21,6 +21,10 @@ static BEGAN: Mutex<Option<std::time::Instant>> = Mutex::new(None);
 /// How long the ROM took to its home screen, or ran until it ended.
 static TOOK: Mutex<Option<u64>> = Mutex::new(None);
 static RENDERER: Mutex<Option<String>> = Mutex::new(None);
+/// The user or the test ended it, so nothing starts it again.
+static STOPPED: AtomicBool = AtomicBool::new(false);
+/// How often the ROM may still start again by itself, before it reaches its home screen.
+static RETRIES: AtomicU8 = AtomicU8::new(0);
 
 /// The marks of a start, in the ROM's log: the kernel's first line, our first program's last, then what init.androgsi.rc writes.
 const MARKS: [&str; 6] = ["Linux version ", "the GSI's own init takes over", "androgsi: stage data", "androgsi: stage zygote", "androgsi: stage animation", "androgsi: stage home"];
@@ -30,6 +34,12 @@ pub const HOME: u8 = MARKS.len() as u8;
 pub fn stage() -> u8 { STAGE.load(Relaxed) }
 /// Seconds of the start, or of the last one.
 pub fn seconds() -> Option<u64> { TOOK.lock().unwrap().or_else(|| BEGAN.lock().unwrap().map(|b| b.elapsed().as_secs())) }
+/// Why this version of the app does not use the fast engine (inplace=on) on this phone, once it failed there. A new version tries again.
+pub fn engine_failed() -> Option<String> { crate::settings::get("engine").and_then(|v| Some(v.strip_prefix(crate::build())?.trim().to_string())) }
+/// Whether the kernel answers the ROM's programs in their own processes.
+fn fast() -> bool { std::env::var_os("ANDROGSI_ENGINE").map_or(FAST, |e| e == "fast") && engine_failed().is_none() }
+/// Not before a ROM has booted with it on a computer.
+const FAST: bool = false;
 /// What the ROM's SurfaceFlinger says it draws with.
 pub fn renderer() -> Option<String> { RENDERER.lock().unwrap().clone() }
 
@@ -38,6 +48,8 @@ fn look(l: &str) {
         STAGE.store(i as u8 + 1, Relaxed);
         if i as u8 + 1 == HOME { *TOOK.lock().unwrap() = seconds(); }
     }
+    // The kernel's own way to start again ends in a crash of its devices, and ours need a new start anyway.
+    if l.contains("reboot: Restarting system") { signal(); }
     if l.contains("RenderEngine") { if let Some((_, r)) = l.split_once("renderer").and_then(|(_, r)| r.split_once(": ")) { *RENDERER.lock().unwrap() = Some(r.trim().into()); } }
 }
 
@@ -63,7 +75,13 @@ fn timezone() -> String {
 /// Starts the ROM in the folder `os`. `size` is the screen's in pixels, `density` how many of them Android takes for an inch.
 pub fn start(os: &Path, name: &str, size: (u32, u32), density: u32) -> Result<(), String> {
     if state() == State::On { return Err(msg!("A ROM is running already").into()); }
+    STOPPED.store(false, Relaxed);
+    RETRIES.store(3, Relaxed);
     CONSOLE.lock().unwrap().clear();
+    begin(os, name, size, density)
+}
+
+fn begin(os: &Path, name: &str, size: (u32, u32), density: u32) -> Result<(), String> {
     STAGE.store(0, Relaxed);
     *BEGAN.lock().unwrap() = Some(std::time::Instant::now());
     (*TOOK.lock().unwrap(), *RENDERER.lock().unwrap()) = (None, None);
@@ -123,6 +141,8 @@ fn run(os: &Path, name: &str, (w, h): (u32, u32), density: u32) -> io::Result<()
     vhost::serve(&dir.join("keyboard"), Box::new(input::Input::new(input::Kind::Keyboard, (w, h))?))?;
     vhost::serve(&dir.join("net"), Box::new(andronet::Card::new()?))?;
 
+    let fast = fast();
+    say(format!("androgsi: the {} engine{}", if fast { "fast" } else { "usual" }, engine_failed().map_or(String::new(), |e| format!(", because the fast one failed: {e}"))));
     say(format!("androgsi: the ROM draws with {}", if gpu { "the phone's GPU (virgl)" } else { "the CPU (SwiftShader)" }));
     let ((ours, theirs), (log, logs)) = (line()?, line()?);
     let real = |p: PathBuf| std::fs::canonicalize(p).map(|p| p.display().to_string());
@@ -141,6 +161,7 @@ fn run(os: &Path, name: &str, (w, h): (u32, u32), density: u32) -> io::Result<()
             // No sound card yet: the audio service plays into nothing instead of looking for one.
             "androidboot.audio.tinyalsa.ignore_output=true", "androidboot.audio.tinyalsa.simulate_input=true", &format!("androidboot.lcd_density={density}")])
         .args(if gpu { ["androidboot.hardware.egl=mesa", "androidboot.opengles.version=196610"] } else { ["androidboot.hardware.egl=angle", "androidboot.opengles.version=196609"] })
+        .args(fast.then_some("inplace=on"))
         .args(std::env::var("ANDROGSI_ARGS").unwrap_or_default().split_whitespace())
         .current_dir(&dir).env_clear().env("HOME", ".").env("PATH", "/usr/bin:/bin:/system/bin");
     log::info!("{c:?}");
@@ -155,6 +176,7 @@ fn run(os: &Path, name: &str, (w, h): (u32, u32), density: u32) -> io::Result<()
     crate::android::keep(&format!("{name} · AndroGsi"));
 
     let kernel = child.id() as i32;
+    let again = (os.to_path_buf(), name.to_string(), (w, h), density);
     std::thread::spawn(move || crate::root::keep(kernel));
     let mut speed = crate::speed::Speed::new(kernel);
     std::thread::spawn(move || {
@@ -174,13 +196,27 @@ fn run(os: &Path, name: &str, (w, h): (u32, u32), density: u32) -> io::Result<()
         listen(ours, "console.log", "");
         let how = child.wait();
         // The programs of the system are processes of their own.
-        kill();
+        signal();
         *GROUP.lock().unwrap() = None;
         // A device that the kernel never came to still waits for it.
         for f in ["gpu", "touch", "keyboard", "net"] { let _ = std::os::unix::net::UnixStream::connect(dir.join(f)); }
         crate::apk::forget();
         say(format!("androgsi: the kernel ended, {}", how.map_or_else(|e| e.to_string(), |s| s.to_string())));
         let why = fault(&CONSOLE.lock().unwrap());
+        let reboot = CONSOLE.lock().unwrap().iter().any(|l| l.contains("reboot: Restarting system"));
+        let off = CONSOLE.lock().unwrap().iter().any(|l| l.contains("reboot: Power down"));
+        let home = stage() == HOME;
+        if !STOPPED.load(Relaxed) && !off && (fast || reboot) && RETRIES.fetch_update(Relaxed, Relaxed, |n| if home { Some(3) } else { n.checked_sub(1) }).is_ok() {
+            // A ROM that starts again on its own word may do so once. Anything else is the engine's fault until the usual one fails too.
+            if fast && !(reboot && (home || RETRIES.load(Relaxed) == 2)) {
+                let e = if !why.is_empty() { why.clone() } else if reboot { "the ROM restarted twice".into() } else { "the kernel was killed".into() };
+                crate::settings::set("engine", &format!("{} {}", crate::build(), e.chars().take(120).collect::<String>()));
+            }
+            CONSOLE.lock().unwrap().clear();
+            say(format!("androgsi: the ROM starts again{}", if reboot { ", it asked for it" } else { "" }));
+            let (os, name, size, density) = again;
+            if begin(&os, &name, size, density).is_ok() { return; }
+        }
         if stage() != HOME { *TOOK.lock().unwrap() = seconds(); }
         *STATE.lock().unwrap() = State::Ended(why);
         #[cfg(target_os = "android")]
@@ -242,7 +278,8 @@ pub fn stop() {
 }
 
 pub fn runs(kernel: i32) -> bool { *GROUP.lock().unwrap() == Some(kernel) }
-pub fn kill() { if let Some(g) = *GROUP.lock().unwrap() { unsafe { libc::kill(-g, libc::SIGKILL); } } }
+pub fn kill() { STOPPED.store(true, Relaxed); signal(); }
+fn signal() { if let Some(g) = *GROUP.lock().unwrap() { unsafe { libc::kill(-g, libc::SIGKILL); } } }
 
 #[cfg(test)]
 mod tests {

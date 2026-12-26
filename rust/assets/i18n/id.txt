@@ -86,3 +86,4 @@ HP ini memakai halaman memori 16 KB. GSI butuh HP dengan halaman 4 KB.
 GSI ini lebih lama dari Android 14. Untuk sekarang AndroGsi baru bisa menyalakan Android 14 ke atas.
 CPU ngebut: tidak ada root
 CPU ngebut (root)
+Mesin cepat gagal di HP ini, jadi dipakai mesin biasa.
