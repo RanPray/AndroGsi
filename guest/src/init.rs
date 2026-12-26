@@ -86,6 +86,28 @@ fn costs() {
     say(&format!("costs: 20 million multiplications {:.0} ms; a system call {call:.1} us, a page mapped and unmapped {map:.0} us, a program started {fork:.0} us, a thread woken and back {wake:.0} us", work / 1000.));
 }
 
+/// Whether a page that held a program's code before runs the code that is there now. Many phones' CPUs need the kernel's help for
+/// that, most computers' do not (CTR_EL0 says which), so the phone itself is the test.
+fn code_again() {
+    #[cfg(target_arch = "aarch64")]
+    unsafe {
+        let ctr: u64;
+        std::arch::asm!("mrs {0}, ctr_el0", out(reg) ctr);
+        let old = (0..64u32).filter(|&i| {
+            let f = libc::memfd_create(c"code".as_ptr(), 0);
+            let code = [0x5280_0000 | i << 5, 0xd65f_03c0]; // mov w0, #i; ret
+            libc::write(f, code.as_ptr().cast(), 8);
+            let p = libc::mmap(std::ptr::null_mut(), 4096, libc::PROT_READ | libc::PROT_EXEC, libc::MAP_PRIVATE, f, 0);
+            libc::close(f);
+            if p == libc::MAP_FAILED { return true; }
+            let answer = std::mem::transmute::<*mut libc::c_void, extern "C" fn() -> u32>(p)();
+            libc::munmap(p, 4096);
+            answer != i
+        }).count();
+        say(&format!("code in pages used before: {} (CTR_EL0 {ctr:#x})", if old == 0 { "right".to_string() } else { format!("FAILED {old} of 64") }));
+    }
+}
+
 fn main() {
     // What AOSP's first stage sets up (system/core/init/first_stage_init.cpp), in its order and with its permissions.
     unsafe { libc::umask(0); }
@@ -122,6 +144,7 @@ fn main() {
         let mut t: libc::timespec = std::mem::zeroed();
         libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut t);
         let env = c(&format!("FIRST_STAGE_STARTED_AT={}", t.tv_sec as i64 * 1_000_000_000 + t.tv_nsec as i64));
+        code_again();
         costs();
         say("the GSI's own init takes over");
         let (args, envs) = ([c"/system/bin/init".as_ptr(), c"selinux_setup".as_ptr(), std::ptr::null()], [env.as_ptr(), std::ptr::null()]);

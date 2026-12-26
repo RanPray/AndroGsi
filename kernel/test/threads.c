@@ -107,6 +107,12 @@ int main(int argc, char **argv) {
     int fd = memfd_create("a", MFD_ALLOW_SEALING);
     CHECK(!ftruncate(fd, 4096) && ioctl(fd, _IO(0x77, 4)) == 4096, "a memfd has no size for ashmem");
     CHECK(!ioctl(fd, _IOW(0x77, 5, unsigned long), PROT_READ) && ioctl(fd, _IO(0x77, 6)) == (PROT_READ | PROT_EXEC), "a memfd for reading can be written");
+    // More pages apart from each other than the host allows a process mappings (65530).
+    enum { MANY = 80000 }; b = now();
+    char *big = mmap(0, MANY * 8192L, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    for (int i = 0; i < MANY; i++) *(int *)(big + i * 8192L) = i;
+    int wrong = 0; for (int i = 0; i < MANY; i++) wrong += *(int *)(big + i * 8192L) != i;
+    CHECK(!wrong, "%d of %d pages", wrong, MANY); printf("%d pages apart: %.3f s\n", MANY, now() - b);
     printf(bad ? "threads: FAILED\n" : "threads: right\n");
     return bad;
 }

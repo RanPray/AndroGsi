@@ -212,6 +212,7 @@ jobs:
       - name: Threads
         run: |
           mkdir -p t/{dev,proc}; gcc -O2 -static -pthread -o t/init kernel/test/threads.c; sudo mknod t/dev/console c 5 1; (cd t; find . | cpio -o -H newc --quiet) > t.cpio
+          sudo sysctl -q vm.max_map_count=65530 # as on phones
           for n in 1 8; do echo "== stubs=$n"; timeout -s KILL 90 programs/libkernel.so mem=1G ncpus=4 seccomp=on pin=on stubs=$n "stub_exe=$PWD/programs/libstub.so" uml_dir=. umid=t initrd=t.cpio con=null ssl=null ssl0=null,fd:1 console=ttyS0 < /dev/null 2>&1 | tee t.txt | sed -n '/Run .init/,$p' | head -40; done
           grep "threads: right" t.txt
       - name: Import
@@ -236,7 +237,7 @@ jobs:
             rm data/os/1/data.img data/os/1/metadata.img # as before its first start
           fi
           boot out
-          grep -E '^(apk|picture|stuck|androgsi:|INFO speed)|androgsi: (stage|busy|compiled)|messages dropped|fresh code|yuv: |Fatal signal' out/run.txt; ! grep -qE 'fresh code: FAILED|yuv: .*WRONG|virgl: cannot start|still holds the GPU' out/run.txt || BAD=1; echo ======
+          grep -E '^(apk|picture|stuck|androgsi:|INFO speed)|androgsi: (stage|busy|compiled)|messages dropped|fresh code|code in pages|yuv: |Fatal signal' out/run.txt; ! grep -qE 'fresh code: FAILED|used before: FAILED|yuv: .*WRONG|virgl: cannot start|still holds the GPU' out/run.txt || BAD=1; echo ======
           head -c 900000 out/run.txt; echo; echo ======; tail -n 150 out/run.txt; cp data/*.log out/
           echo; echo ====== system.log; tail -c 500000 out/system.log
           .github/pictures.sh out; [ -z "${BAD:-}" ]

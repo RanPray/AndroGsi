@@ -273,10 +273,18 @@ index c727e56ba..4f02083ae 100644
  
  #endif
 diff --git a/arch/um/include/asm/pgtable.h b/arch/um/include/asm/pgtable.h
-index 88ea84343..39148c5ce 100644
+index 88ea84343..06a98263a 100644
 --- a/arch/um/include/asm/pgtable.h
 +++ b/arch/um/include/asm/pgtable.h
-@@ -230,6 +230,10 @@ static inline void um_tlb_mark_sync(struct mm_struct *mm, unsigned long start,
+@@ -17,6 +17,7 @@
+ #define _PAGE_USER	0x040
+ #define _PAGE_ACCESSED	0x080
+ #define _PAGE_DIRTY	0x100
++#define _PAGE_EXEC	0x200	/* the guest means to run it; the host is not told */
+ /* If _PAGE_PRESENT is clear, we use these: */
+ #define _PAGE_PROTNONE	0x010	/* if the user mapped it with PROT_NONE;
+ 				   pte_present gives true */
+@@ -230,6 +231,10 @@ static inline void um_tlb_mark_sync(struct mm_struct *mm, unsigned long start,
  	}
  }
  
@@ -443,7 +451,7 @@ index 5f69d0cec..36f6fae3c 100644
  void initial_jmpbuf_unlock(void);
  
 diff --git a/arch/um/include/shared/skas/stub-data.h b/arch/um/include/shared/skas/stub-data.h
-index a295eeaec..ef530bad2 100644
+index a295eeaec..3c1336eb7 100644
 --- a/arch/um/include/shared/skas/stub-data.h
 +++ b/arch/um/include/shared/skas/stub-data.h
 @@ -99,6 +99,7 @@ enum stub_syscall_type {
@@ -463,6 +471,16 @@ index a295eeaec..ef530bad2 100644
  	int signal;
  	unsigned short si_offset;
  	unsigned short mctx_offset;
+@@ -157,6 +160,9 @@ struct stub_data {
+ 	 * a constant rate regardless.
+ 	 */
+ 	unsigned int spin_ticks;
++
++	/* Where the guest's own part of the address space ends. */
++	unsigned long guest_end;
+ 	struct stub_spin_state kern_spin;	/* written by the kernel side only */
+ 	struct stub_spin_state stub_spin;	/* written by the stub only */
+ 
 diff --git a/arch/um/include/shared/smp.h b/arch/um/include/shared/smp.h
 index dbd96fe68..1eadfbdbd 100644
 --- a/arch/um/include/shared/smp.h
@@ -487,6 +505,26 @@ index dbd96fe68..1eadfbdbd 100644
  static inline void um_ncpus_init(void) { }
  static inline void um_ncpus_force_up(void) { }
  
+diff --git a/arch/um/kernel/mem.c b/arch/um/kernel/mem.c
+index 1eef0e42e..0ea666bf6 100644
+--- a/arch/um/kernel/mem.c
++++ b/arch/um/kernel/mem.c
+@@ -128,7 +128,14 @@ static const pgprot_t protection_map[16] = {
+ 	[VM_SHARED | VM_EXEC | VM_WRITE]		= PAGE_SHARED,
+ 	[VM_SHARED | VM_EXEC | VM_WRITE | VM_READ]	= PAGE_SHARED
+ };
+-DECLARE_VM_GET_PAGE_PROT
++
++pgprot_t vm_get_page_prot(vm_flags_t vm_flags)
++{
++	return __pgprot(pgprot_val(protection_map[vm_flags &
++				(VM_READ | VM_WRITE | VM_EXEC | VM_SHARED)]) |
++			(vm_flags & VM_EXEC ? _PAGE_EXEC : 0));
++}
++EXPORT_SYMBOL(vm_get_page_prot);
+ 
+ void mark_rodata_ro(void)
+ {
 diff --git a/arch/um/kernel/process.c b/arch/um/kernel/process.c
 index 63b38a3f7..136ed0651 100644
 --- a/arch/um/kernel/process.c
@@ -990,10 +1028,32 @@ index 4a7673b02..f9ee017d6 100644
  
  static DEFINE_SPINLOCK(initial_jmpbuf_spinlock);
 diff --git a/arch/um/kernel/skas/stub.c b/arch/um/kernel/skas/stub.c
-index c98b295a2..4e30a34e6 100644
+index c98b295a2..4727aabfc 100644
 --- a/arch/um/kernel/skas/stub.c
 +++ b/arch/um/kernel/skas/stub.c
-@@ -69,6 +69,11 @@ static __always_inline int syscall_handler(int fd_map[STUB_MAX_FDS])
+@@ -54,6 +54,21 @@ static __always_inline int syscall_handler(int fd_map[STUB_MAX_FDS])
+ 					    sc->mem.prot,
+ 					    MAP_SHARED | MAP_FIXED,
+ 					    fd, sc->mem.offset);
++			if (res == -ENOMEM) {
++				/*
++				 * As many mappings as the host allows a
++				 * process (vm.max_map_count, 65530): each page
++				 * can be one here. Start over with none. What
++				 * the program still uses faults back in, see
++				 * handle_page_fault().
++				 */
++				stub_syscall2(__NR_munmap, 0, d->guest_end);
++				res = stub_syscall6(STUB_MMAP_NR,
++						    sc->mem.addr, sc->mem.length,
++						    sc->mem.prot,
++						    MAP_SHARED | MAP_FIXED,
++						    fd, sc->mem.offset);
++			}
+ 			if (res != sc->mem.addr) {
+ 				d->err = res;
+ 				d->syscall_data_len = i;
+@@ -69,6 +84,11 @@ static __always_inline int syscall_handler(int fd_map[STUB_MAX_FDS])
  				return -1;
  			}
  			break;
@@ -1005,7 +1065,7 @@ index c98b295a2..4e30a34e6 100644
  		default:
  			d->err = -95; /* EOPNOTSUPP */
  			d->syscall_data_len = i;
-@@ -77,7 +82,8 @@ static __always_inline int syscall_handler(int fd_map[STUB_MAX_FDS])
+@@ -77,7 +97,8 @@ static __always_inline int syscall_handler(int fd_map[STUB_MAX_FDS])
  	}
  
  	d->err = 0;
@@ -1142,10 +1202,10 @@ index b344a36b4..710bba3b3 100644
  	evt->event_handler(evt);
  
 diff --git a/arch/um/kernel/tlb.c b/arch/um/kernel/tlb.c
-index 1f175716b..54d0b1e96 100644
+index 1f175716b..76270f57c 100644
 --- a/arch/um/kernel/tlb.c
 +++ b/arch/um/kernel/tlb.c
-@@ -47,31 +47,44 @@ void report_enomem(void)
+@@ -47,44 +47,68 @@ void report_enomem(void)
  			"vm.max_map_count has been reached.\n");
  }
  
@@ -1200,7 +1260,23 @@ index 1f175716b..54d0b1e96 100644
  				w = 0;
  
  			prot = (r ? UM_PROT_READ : 0) |
-@@ -82,9 +95,7 @@ static inline int update_pte_range(pmd_t *pmd, unsigned long addr,
+ 			       (w ? UM_PROT_WRITE : 0) |
+ 			       (x ? UM_PROT_EXEC : 0);
+ 
++			/*
++			 * A guest page is written here and used again for other
++			 * code without the host knowing: it cleans the caches
++			 * only when it maps a page of its own for the first
++			 * time. Without this, a CPU whose instruction cache does
++			 * not follow writes (most phones') runs what was there
++			 * before.
++			 */
++			if (x && pte_get_bits(pte, _PAGE_EXEC) &&
++			    pfn_valid(PHYS_PFN(phys)))
++				__builtin___clear_cache(__va(phys),
++							__va(phys) + PAGE_SIZE);
++
+ 			ret = ops->mmap(ops->mm_idp, addr, PAGE_SIZE,
  					prot, fd, offset);
  		} else
  			ret = ops->unmap(ops->mm_idp, addr, PAGE_SIZE);
@@ -1211,7 +1287,7 @@ index 1f175716b..54d0b1e96 100644
  	return ret;
  }
  
-@@ -98,15 +109,17 @@ static inline int update_pmd_range(pud_t *pud, unsigned long addr,
+@@ -98,15 +122,17 @@ static inline int update_pmd_range(pud_t *pud, unsigned long addr,
  
  	pmd = pmd_offset(pud, addr);
  	do {
@@ -1237,7 +1313,7 @@ index 1f175716b..54d0b1e96 100644
  	} while (pmd++, addr = next, ((addr < end) && !ret));
  	return ret;
  }
-@@ -121,15 +134,17 @@ static inline int update_pud_range(p4d_t *p4d, unsigned long addr,
+@@ -121,15 +147,17 @@ static inline int update_pud_range(p4d_t *p4d, unsigned long addr,
  
  	pud = pud_offset(p4d, addr);
  	do {
@@ -1263,7 +1339,7 @@ index 1f175716b..54d0b1e96 100644
  	} while (pud++, addr = next, ((addr < end) && !ret));
  	return ret;
  }
-@@ -144,33 +159,47 @@ static inline int update_p4d_range(pgd_t *pgd, unsigned long addr,
+@@ -144,33 +172,47 @@ static inline int update_p4d_range(pgd_t *pgd, unsigned long addr,
  
  	p4d = p4d_offset(pgd, addr);
  	do {
@@ -1323,7 +1399,7 @@ index 1f175716b..54d0b1e96 100644
  	if (mm == &init_mm) {
  		ops.mmap = kern_map;
  		ops.unmap = kern_unmap;
-@@ -179,26 +208,35 @@ int um_tlb_sync(struct mm_struct *mm)
+@@ -179,26 +221,35 @@ int um_tlb_sync(struct mm_struct *mm)
  		ops.unmap = unmap;
  	}
  
@@ -1371,17 +1447,34 @@ index 1f175716b..54d0b1e96 100644
  
  	return ret;
  }
-@@ -222,4 +260,5 @@ void flush_tlb_mm(struct mm_struct *mm)
+@@ -222,4 +273,5 @@ void flush_tlb_mm(struct mm_struct *mm)
  
  	for_each_vma(vmi, vma)
  		um_tlb_mark_sync(mm, vma->vm_start, vma->vm_end);
 +	um_tlb_revoke(mm);
  }
 diff --git a/arch/um/kernel/trap.c b/arch/um/kernel/trap.c
-index bb764525e..8827b32ed 100644
+index bb764525e..bf95daf93 100644
 --- a/arch/um/kernel/trap.c
 +++ b/arch/um/kernel/trap.c
-@@ -690,7 +690,14 @@ void relay_signal(int sig, struct siginfo *si, struct uml_pt_regs *regs,
+@@ -469,6 +469,16 @@ int handle_page_fault(unsigned long address, unsigned long ip,
+ 	} while (!pte_present(*pte));
+ 	err = 0;
+ 
++	/*
++	 * The entry can be right already and only the host's mapping gone, see
++	 * STUB_SYSCALL_MMAP in skas/stub.c. Nothing above notices that.
++	 */
++	if (is_user) {
++		atomic_long_or(_PAGE_NEEDSYNC, (atomic_long_t *)pte);
++		um_tlb_mark_sync(mm, address & PAGE_MASK,
++				 (address & PAGE_MASK) + PAGE_SIZE);
++	}
++
+ 	/*
+ 	 * The fault is resolved but not yet published to the stub -- that
+ 	 * happens in one batched handoff on the way back to userspace. Piggy-
+@@ -690,7 +700,14 @@ void relay_signal(int sig, struct siginfo *si, struct uml_pt_regs *regs,
  	if ((err == 0) && (siginfo_layout(sig, code) == SIL_FAULT)) {
  		struct faultinfo *fi = UPT_FAULTINFO(regs);
  		current->thread.arch.faultinfo = *fi;
@@ -1514,7 +1607,7 @@ index 66eaddc05..de0281df2 100644
  	memset(sc, 0, sizeof(*sc));
  
 diff --git a/arch/um/os-Linux/skas/process.c b/arch/um/os-Linux/skas/process.c
-index e40bc4559..c3d3b9a8e 100644
+index e40bc4559..4c7165f39 100644
 --- a/arch/um/os-Linux/skas/process.c
 +++ b/arch/um/os-Linux/skas/process.c
 @@ -33,6 +33,7 @@
@@ -1549,11 +1642,12 @@ index e40bc4559..c3d3b9a8e 100644
  }
  
  extern unsigned long current_stub_stack(void);
-@@ -628,10 +636,12 @@ int start_userspace(struct mm_id *mm_id)
+@@ -628,10 +636,13 @@ int start_userspace(struct mm_id *mm_id)
  	 * meaningless and the register read is not even guaranteed to be legal.
  	 * See check_stub_cycles().
  	 */
 -	proc_data->spin_ticks = have_stub_cycles ?
++	proc_data->guest_end = STUB_START;
 +	proc_data->spin_ticks = have_stub_cycles && !os_pinned() ?
  		seccomp_spin_us * stub_cycles_per_us() : 0;
  	}
@@ -1563,7 +1657,7 @@ index e40bc4559..c3d3b9a8e 100644
  	mm_id->pid = clone(userspace_tramp, (void *) sp,
  		    CLONE_VFORK | CLONE_VM | SIGCHLD,
  		    (void *)&tramp_data);
-@@ -753,14 +763,7 @@ void userspace(struct uml_pt_regs *regs)
+@@ -753,14 +764,7 @@ void userspace(struct uml_pt_regs *regs)
  	interrupt_end();
  
  	while (1) {
@@ -1579,7 +1673,7 @@ index e40bc4559..c3d3b9a8e 100644
  
  		/*
  		 * When we are in time-travel mode, userspace can theoretically
-@@ -787,7 +790,7 @@ void userspace(struct uml_pt_regs *regs)
+@@ -787,7 +791,7 @@ void userspace(struct uml_pt_regs *regs)
  
  		time_travel_print_bc_msg();
  
@@ -1588,7 +1682,7 @@ index e40bc4559..c3d3b9a8e 100644
  
  		if (using_seccomp) {
  			struct stub_data *proc_data = (void *) mm_id->stack;
-@@ -819,6 +822,7 @@ void userspace(struct uml_pt_regs *regs)
+@@ -819,6 +823,7 @@ void userspace(struct uml_pt_regs *regs)
  			}
  
  			mm_id->syscall_data_len = 0;
@@ -1596,7 +1690,7 @@ index e40bc4559..c3d3b9a8e 100644
  			mm_id->syscall_fd_num = 0;
  
  			err = get_stub_state(regs, proc_data, NULL);
-@@ -1072,7 +1076,7 @@ void userspace(struct uml_pt_regs *regs)
+@@ -1072,7 +1077,7 @@ void userspace(struct uml_pt_regs *regs)
  			}
  		}
  
