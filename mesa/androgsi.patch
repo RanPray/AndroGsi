@@ -73,29 +73,55 @@
     set_shader_source(sh, source, original_blake3);
  
     free(offsets);
---- a/src/util/u_gralloc/u_gralloc_cros_api.c
-+++ b/src/util/u_gralloc/u_gralloc_cros_api.c
-@@ -11,6 +11,7 @@
- #include <string.h>
- #include <hardware/gralloc.h>
+--- a/src/util/u_gralloc/u_gralloc.c
++++ b/src/util/u_gralloc/u_gralloc.c
+@@ -103,6 +103,39 @@
+    *gralloc = NULL;
+ }
  
-+#include "drm-uapi/drm_fourcc.h"
- #include "util/log.h"
- #include "util/u_memory.h"
++/* AndroGsi: the planes of a video's buffer, which none of the ways above tells. The vendor side always comes with minigbm, whose handle
++ * (cros_gralloc_handle) holds 5 files, 4 strides, 4 offsets, 4 sizes, an id, the width, the height and the format. All planes lie in the
++ * first file. */
++static int
++minigbm_yuv_info(const native_handle_t *handle, struct u_gralloc_buffer_basic_info *out)
++{
++   const int *d = handle->data;
++
++   if (handle->numFds < 1 || handle->numFds + handle->numInts < 21)
++      return -EINVAL;
++   switch (d[20]) {
++   case DRM_FORMAT_YVU420:
++   case 0x37393939: /* '9997', Android's YV12 */
++      out->drm_fourcc = DRM_FORMAT_YVU420;
++      out->num_planes = 3;
++      break;
++   case DRM_FORMAT_NV12:
++      out->drm_fourcc = DRM_FORMAT_NV12;
++      out->num_planes = 2;
++      break;
++   default:
++      mesa_loge("AndroGsi: no planes known of a buffer of format %.4s", (const char *)&d[20]);
++      return -EINVAL;
++   }
++   out->modifier = DRM_FORMAT_MOD_INVALID;
++   for (int i = 0; i < out->num_planes; i++) {
++      out->fds[i] = d[0];
++      out->strides[i] = d[5 + i];
++      out->offsets[i] = d[9 + i];
++   }
++   return 0;
++}
++
+ int
+ u_gralloc_get_buffer_basic_info(struct u_gralloc *gralloc,
+                                 struct u_gralloc_buffer_handle *hnd,
+@@ -114,6 +147,9 @@
+    ret = gralloc->ops.get_buffer_basic_info(gralloc, hnd, &info);
  
-@@ -56,11 +57,13 @@
+    if (ret)
++      ret = minigbm_yuv_info(hnd->handle, &info);
++
++   if (ret)
+       return ret;
  
-    if (gr_mod->perform(gr_mod, CROS_GRALLOC_DRM_GET_BUFFER_INFO, hnd->handle,
-                        &info) == 0) {
--      out->drm_fourcc = info.drm_fourcc;
-+      /* AndroGsi: Android's own YV12, which minigbm knows by a name of its own ('9997'). */
-+      out->drm_fourcc = info.drm_fourcc == 0x37393939 ? DRM_FORMAT_YVU420 : info.drm_fourcc;
-       out->modifier = info.modifier;
-       out->num_planes = info.num_fds;
-       for (int i = 0; i < out->num_planes; i++) {
--         out->fds[i] = info.fds[i];
-+         /* AndroGsi: the planes lie in one buffer, and it may be named once. */
-+         out->fds[i] = info.fds[i] >= 0 ? info.fds[i] : info.fds[0];
-          out->offsets[i] = info.offset[i];
-          out->strides[i] = info.stride[i];
-       }
+    *out = info;
