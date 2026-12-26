@@ -156,33 +156,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: {name: AndroGsi-apk, path: out/*.apk}
 
-  # The GSI of the test, fetched once and then kept in the cache.
-  # The GSIs of the test that come from a slow server. Fetched once, then kept in the cache.
-  rom:
-    runs-on: ubuntu-latest
-    if: ${{ contains(github.event.head_commit.message, '[all ROMs]') || contains(github.event.head_commit.message, '[fetch ROMs]') }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {name: rom-17239458, url: "https://axisgsi.dolbaeb.me/storage/pixel/Pixel-17-lynx-17239458-17122026-AxisGSI.zip"}
-          - {name: oneui-7, url: "https://axisgsi.dolbaeb.me/storage/oneui/OneUI7-15-a14-A145FXXSGDZK1-08122026-AxisGSI.zip"}
-          - {name: hyperos-4, url: "https://axisgsi.dolbaeb.me/storage/hyperos/HyperOS-17-venice-4.0.100.1.XEQCNXM-22122026-AxisGSI.zip"}
-          - {name: harmonyos-next-5, url: "https://axisgsi.dolbaeb.me/storage/generic/HarmonyOSNEXT-5.1-ADY-LGRP3-CHN-10112026.zip"}
-    steps:
-      - uses: actions/cache@v4
-        id: rom
-        with: {path: rom.zip, key: "${{ matrix.name }}", lookup-only: true}
-      - if: steps.rom.outputs.cache-hit != 'true'
-        run: sudo apt-get install -y -q aria2 > /dev/null; aria2c -q -x4 -s4 -o rom.zip "${{ matrix.url }}"; ls -la rom.zip; unzip -l rom.zip
-
   # On an ARM64 computer: the app's own code imports a real GSI and starts it with the kernel and the vendor side of the APK. What
   # Android itself forbids an app does not show here.
   test:
-    needs: [kernel, vendor, rom]
+    needs: [kernel, vendor]
     if: ${{ !cancelled() && needs.kernel.result == 'success' && needs.vendor.result == 'success' }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions: {contents: read, actions: read} # to fetch an older run's kernel
     strategy:
       fail-fast: false
@@ -199,9 +179,13 @@ jobs:
       - run: rustup toolchain install stable --profile minimal
       - uses: Swatinem/rust-cache@v2
         with: {workspaces: rust}
-      - if: ${{ !matrix.url }}
-        uses: actions/cache/restore@v4
-        with: {path: rom.zip, key: "${{ matrix.rom }}", fail-on-cache-miss: true}
+      # Those of a slow server stay in the cache, which has room for three or four.
+      - if: matrix.slow
+        id: rom
+        uses: actions/cache@v4
+        with: {path: rom.zip, key: "${{ matrix.rom }}"}
+      - if: matrix.slow && steps.rom.outputs.cache-hit != 'true'
+        run: sudo apt-get install -y -q aria2 > /dev/null; aria2c -q -x4 -s4 -o rom.zip "${{ matrix.slow }}"
       - name: Build
         run: |
           (cd rust && cargo build --release); chmod +x programs/*
