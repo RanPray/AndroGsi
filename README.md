@@ -13,6 +13,7 @@ It is the sibling of Androi, which does the same with iOS, and of AndroPC, which
 | Import of a zip, with a checksum and a comparison of every byte | Works on the phone |
 | Screens, sheets, settings (English and Indonesian), Share the log | Work on the phone |
 | The ROM's OpenGL on the phone's GPU | Works on the phone. The sheet of the start names what the ROM draws with |
+| Full CPU speed, for phones with root | Some phones hold their CPU back while a ROM runs. Settings can lift that; what the phone had comes back when the ROM stops or the phone gets hot. Not yet seen on a phone |
 | Install an APK into the ROM | Works on a computer |
 | Sound, camera, Bluetooth, phone calls, 32-bit apps | Not there |
 

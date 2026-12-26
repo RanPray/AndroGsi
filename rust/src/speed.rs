@@ -30,6 +30,12 @@ fn ticks(stat: &str) -> Option<(i32, i32, u64)> {
     Some((f.get(1)?.parse().ok()?, id, f.get(11..15)?.iter().filter_map(|v| v.parse::<u64>().ok()).sum()))
 }
 
+/// The ROM's kernel and its programs.
+pub fn programs(kernel: i32) -> Vec<i32> {
+    std::fs::read_dir("/proc").into_iter().flatten().flatten().filter(|e| e.file_name().as_encoded_bytes()[0].is_ascii_digit())
+        .filter_map(|e| ticks(&std::fs::read_to_string(e.path().join("stat")).ok()?)).filter(|(parent, id, _)| *id == kernel || *parent == kernel).map(|t| t.1).collect()
+}
+
 /// The app, the ROM's kernel, and the ROM's programs.
 fn processors(kernel: i32) -> [u64; 3] {
     let mut t = [0; 3];

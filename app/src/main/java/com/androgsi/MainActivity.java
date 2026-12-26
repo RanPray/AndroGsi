@@ -129,6 +129,13 @@ public class MainActivity extends NativeActivity {
 
     public String phone() { return "Android " + Build.VERSION.RELEASE + ", " + Build.MANUFACTURER + " " + Build.MODEL; }
 
+    /** The battery's temperature in tenths of a degree, and Android's word for the heat, 0 to 6. */
+    public String heat() {
+        android.content.Intent i = registerReceiver(null, new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+        int heat = Build.VERSION.SDK_INT >= 29 ? getSystemService(android.os.PowerManager.class).getCurrentThermalStatus() : 0;
+        return (i == null ? 0 : i.getIntExtra("temperature", 0)) + " " + heat;
+    }
+
     public String timezone() { return java.util.TimeZone.getDefault().getID(); }
 
     public String processMonitor() {

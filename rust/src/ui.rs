@@ -10,7 +10,7 @@ use crate::{apk, i18n, input, settings, tr};
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Action {
     None, Tab(usize), ExpandBar, Pick, Cancel, Choose(usize), Remove, Start, Resume, Hide, Stop, Sheet(Sheet), CloseSheet, PickApk, Recheck, Developer, Background,
-    Next(usize), Gpu(bool), Language(usize), Log, ShareLog, Back, Yes, No,
+    Next(usize), Gpu(bool), Clock(bool), Language(usize), Log, ShareLog, Back, Yes, No,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Sheet { Boot, Apk }
@@ -262,6 +262,7 @@ impl Ui {
             }
             Action::Next(i) => { let (name, all) = CHOICES[i]; settings::next(name, all); self.next_start(); }
             Action::Gpu(on) => { settings::set("gpu", if on { "" } else { "off" }); self.next_start(); }
+            Action::Clock(on) => { settings::set("clock", if on { "full" } else { "" }); if on { crate::root::check(); } }
             Action::Language(i) => i18n::choose(i),
             Action::Log => { self.log = crate::logs::collect(&self.gpu); self.scroll[LOG] = Scroll::default(); self.go(Screen::Log, self.tab); }
             Action::Back => self.go(Screen::Main, self.tab),
@@ -474,10 +475,12 @@ impl Ui {
         let ram = settings::number("ram").map_or(tr!("Auto").to_string(), |g| format!("{g} GB"));
         let cpus = settings::number("cpus").map_or(tr!("All").to_string(), |n| n.to_string());
         let gpu = settings::accelerated() && crate::virgl::offered();
+        let full = crate::root::wanted();
         y = self.group(d, x, y, w, "ROM", &[
             Row::Value("memory-stick", tr!("RAM for the ROM"), ram, Action::Next(0)),
             Row::Value("cpu", tr!("CPU cores"), cpus, Action::Next(1)),
             Row::Choice("monitor-smartphone", tr!("Graphics"), vec![("GPU".into(), gpu, if crate::virgl::offered() { Action::Gpu(true) } else { Action::None }), ("CPU".into(), !gpu, Action::Gpu(false))]),
+            Row::Choice("gauge", if full && crate::root::access() == crate::root::Access::No { tr!("Full CPU speed: no root") } else { tr!("Full CPU speed (root)") }, vec![(tr!("On").into(), full, Action::Clock(true)), (tr!("Off").into(), !full, Action::Clock(false))]),
             Row::Value("package-plus", tr!("Install an APK"), String::new(), Action::Sheet(Sheet::Apk)),
             Row::Value("file-up", tr!("Import zip"), String::new(), if system::busy() { Action::None } else { Action::Pick }),
         ]);

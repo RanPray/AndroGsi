@@ -17,6 +17,7 @@ pub mod machine;
 pub mod rom;
 pub mod settings;
 pub mod speed;
+pub mod root;
 pub mod system;
 pub mod ui;
 pub mod vhost;
