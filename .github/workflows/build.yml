@@ -171,6 +171,7 @@ jobs:
           - {name: rom-17239458, url: "https://axisgsi.dolbaeb.me/storage/pixel/Pixel-17-lynx-17239458-17122026-AxisGSI.zip"}
           - {name: oneui-7, url: "https://axisgsi.dolbaeb.me/storage/oneui/OneUI7-15-a14-A145FXXSGDZK1-08122026-AxisGSI.zip"}
           - {name: hyperos-4, url: "https://axisgsi.dolbaeb.me/storage/hyperos/HyperOS-17-venice-4.0.100.1.XEQCNXM-22122026-AxisGSI.zip"}
+          - {name: harmonyos-next-5, url: "https://axisgsi.dolbaeb.me/storage/generic/HarmonyOSNEXT-5.1-ADY-LGRP3-CHN-10112026.zip"}
     steps:
       - uses: actions/cache@v4
         id: rom
