@@ -1,5 +1,5 @@
 //! How fast the ROM runs, measured while it does: a line every 10 seconds in the app's log, which Share the log takes along.
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::{Relaxed, SeqCst}};
 use std::time::Instant;
 
 /// How often something was done, and the microseconds it took.
@@ -66,8 +66,39 @@ impl Speed {
     }
 }
 
+/// What the phone itself takes for the parts of one system call in the ROM: a signal to the program, and two turns between it and the
+/// kernel (arch/um/os-Linux/skas/process.c). Beside the ROM's own "costs:" it tells which part is worth work. About 50 ms.
+pub fn phone() -> String {
+    fn each(times: u32, mut f: impl FnMut()) -> f64 { let began = Instant::now(); for _ in 0..times { f(); } began.elapsed().as_secs_f64() * 1e6 / times as f64 }
+    fn pin(cpu: usize) { unsafe { let mut set: libc::cpu_set_t = std::mem::zeroed(); libc::CPU_SET(cpu, &mut set); libc::sched_setaffinity(0, size_of_val(&set), &set); } }
+    static TURN: AtomicU32 = AtomicU32::new(0);
+    fn turn(mine: u32) {
+        let futex = |op: i32, v: u32| unsafe { libc::syscall(libc::SYS_futex, TURN.as_ptr(), op, v, std::ptr::null::<libc::timespec>()); };
+        while TURN.load(SeqCst) != mine { futex(libc::FUTEX_WAIT, 1 - mine); }
+        TURN.store(1 - mine, SeqCst);
+        futex(libc::FUTEX_WAKE, 1);
+    }
+    extern "C" fn nothing(_: i32) {}
+    let turns = |a, b| {
+        TURN.store(0, SeqCst);
+        std::thread::scope(|s| { s.spawn(move || { pin(b); for _ in 0..1000 { turn(1); } }); s.spawn(move || { pin(a); each(1000, || turn(0)) }).join().unwrap_or(0.) })
+    };
+    let allowed: Vec<usize> = unsafe { let mut set: libc::cpu_set_t = std::mem::zeroed(); libc::sched_getaffinity(0, size_of_val(&set), &mut set); (0..64).filter(|&i| libc::CPU_ISSET(i, &set)).collect() };
+    let (first, last) = (allowed.first().copied().unwrap_or(0), allowed.last().copied().unwrap_or(0));
+    let call = each(5000, || unsafe { libc::syscall(libc::SYS_getppid); });
+    let signal = unsafe {
+        let before = libc::signal(libc::SIGURG, nothing as extern "C" fn(i32) as libc::sighandler_t);
+        let t = each(2000, || { libc::raise(libc::SIGURG); });
+        libc::signal(libc::SIGURG, before);
+        t
+    };
+    format!("costs of the phone: a system call {call:.2} us, a signal {signal:.1} us, there and back on CPU {first} {:.1} us, on CPU {last} {:.1} us, between them {:.1} us; CPUs {allowed:?}", turns(first, first), turns(last, last), turns(first, last))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_phones_costs() { let t = super::phone(); assert!(t.contains("CPUs [") && !t.contains("NaN"), "{t}"); println!("{t}"); }
     #[test]
     fn a_line_of_proc() {
         assert_eq!(super::ticks("12 (a) b c) S 1 7 7 0 -1 0 0 0 0 0 10 20 3 4 20 0 5"), Some((1, 12, 37)));

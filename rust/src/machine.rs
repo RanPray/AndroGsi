@@ -113,6 +113,7 @@ fn run(os: &Path, name: &str, (w, h): (u32, u32), density: u32) -> io::Result<()
     std::fs::create_dir_all(&dir)?;
     say(format!("androgsi: starting {name}"));
     disks(os, &programs)?;
+    log::info!("{}", crate::speed::phone());
 
     // Relative names: the path of a Unix socket has room for 107 letters, and Android's folders are deep.
     vhost::serve(&dir.join("gpu"), Box::new(androgpu::Gpu::new(w, h, crate::virgl::usable())))?;
