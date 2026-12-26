@@ -2,6 +2,7 @@
 //! to the package manager. A request is a line `install <bytes> <name>` and the bytes; the answer is one line.
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
+use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -17,7 +18,8 @@ fn serve(s: TcpStream, hap: bool) -> std::io::Result<()> {
             (Some("install"), Some(n)) if hap => {
                 let f = "/data/local/tmp/androgsi.hap";
                 std::io::copy(&mut (&mut r).take(n), &mut std::fs::File::create(f)?)?;
-                let t = run("/system/bin/bm", &["install", "-r", "-p", f]);
+                // It asks who calls: the user of a computer's debug shell may install, root is nobody to it.
+                let t = Command::new("/system/bin/bm").args(["install", "-r", "-p", f]).uid(2000).gid(2000).output().map_or_else(|e| e.to_string(), |o| String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).replace('\n', " ").trim().to_string());
                 let _ = std::fs::remove_file(f);
                 writeln!(w, "{} {t}", if t.contains("success") { "done" } else { "failed" })?;
             }
