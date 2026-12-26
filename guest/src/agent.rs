@@ -120,6 +120,11 @@ fn main() {
         cmd("settings put secure user_setup_complete 1");
         cmd("settings put global device_provisioned 1");
     }
+    // Xiaomi's home screen draws its glass with Vulkan alone and ends without it; on a phone of the lowest class it draws none.
+    if !prop("ro.miui.ui.version.code").is_empty() {
+        for p in ["persist.sys.background_blur_supported false", "persist.sys.advanced_visual_release 0", "persist.sys.computility.cpulevel 1", "persist.sys.computility.gpulevel 1"] { let (k, v) = p.split_once(' ').unwrap(); let _ = Command::new("/system/bin/setprop").args([k, v]).status(); }
+        cmd("activity force-stop com.miui.home");
+    }
     // What went dark meanwhile has no button here.
     cmd("input keyevent 224");
     timezone();
@@ -129,7 +134,7 @@ fn main() {
             let sh = |line: &str| if let Ok(o) = Command::new("/system/bin/sh").args(["-c", line]).output() { String::from_utf8_lossy(&o.stdout).lines().for_each(say); };
             if prop("ro.hardware.egl") == "mesa" { sh("timeout 90 /vendor/bin/androgsi-yuv 2>&1 || echo yuv: WRONG: ended with $?"); }
             std::thread::sleep(Duration::from_secs(170));
-            sh("dumpsys activity activities | grep -E 'ResumedActivity|Hist  #'; dumpsys power | grep -E 'mWakefulness='; settings get secure user_setup_complete; pm list packages -d");
+            sh("dumpsys activity activities | grep -E 'ResumedActivity|Hist  #'; dumpsys power | grep -E 'mWakefulness='; settings get secure user_setup_complete; pm list packages -d; getprop | grep -iE 'blur|computility|visual|glass|flutter|ro.miui'");
         });
     }
     std::thread::spawn(busiest);
