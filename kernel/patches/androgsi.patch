@@ -2238,10 +2238,10 @@ index ad6c87d77..798a8babb 100644
  	if (virtmem_size < physmem_size)
  		os_info("Kernel virtual memory size shrunk to %lu bytes\n",
 diff --git a/arch/um/os-Linux/internal.h b/arch/um/os-Linux/internal.h
-index bac9fcc8c..72fc9be0b 100644
+index bac9fcc8c..1215241d6 100644
 --- a/arch/um/os-Linux/internal.h
 +++ b/arch/um/os-Linux/internal.h
-@@ -20,17 +20,22 @@ void check_tmpexec(void);
+@@ -20,17 +20,23 @@ void check_tmpexec(void);
   * signal.c
   */
  extern __thread int signals_enabled;
@@ -2249,7 +2249,8 @@ index bac9fcc8c..72fc9be0b 100644
 +int os_signals_pending(void);
 +void ipi_sig_handler(int sig);
 +void os_add_signals_pending(unsigned int mask);
-+void os_kicked(void);
++void os_kicked(int again);
++extern int os_signals_wanted(void);
 +void os_signals_from_user(void);
 +void kernel_signal(int sig, siginfo_t *si, void *p);
  
@@ -2359,7 +2360,7 @@ index 6de145f8f..b14004b1a 100644
  	while (1) {
  		r = epoll_wait(epollfd, epoll_events, MAX_EPOLL_EVENTS, -1);
 diff --git a/arch/um/os-Linux/signal.c b/arch/um/os-Linux/signal.c
-index 6c993bc8c..42bc71459 100644
+index 6c993bc8c..49ed70639 100644
 --- a/arch/um/os-Linux/signal.c
 +++ b/arch/um/os-Linux/signal.c
 @@ -21,6 +21,7 @@
@@ -2426,14 +2427,13 @@ index 6c993bc8c..42bc71459 100644
  		return;
  	}
  
-@@ -158,9 +171,59 @@ void timer_set_signal_handler(void)
+@@ -158,9 +171,73 @@ void timer_set_signal_handler(void)
  	set_handler(SIGALRM);
  }
  
 -int timer_alarm_pending(void)
 +int os_signals_pending(void)
- {
--	return !!(signals_pending & SIGALRM_MASK);
++{
 +	return signals_pending != 0;
 +}
 +
@@ -2463,17 +2463,32 @@ index 6c993bc8c..42bc71459 100644
 +	errno = save_errno;
 +}
 +
-+/* In S: K noted something for this CPU, or another CPU did. */
-+void os_kicked(void)
++/*
++ * In S: K noted something for this CPU, or another CPU did. `again` leaves all
++ * but the latter to the one that it interrupted.
++ */
++void os_kicked(int again)
 +{
 +	int save_errno = errno;
 +
 +	os_add_signals_pending(SIGIPI_MASK);
 +	if (signals_enabled) {
 +		block_signals_trace();
-+		um_set_signals_trace(1);
++		if (again) {
++			os_deliver_ipis();
++			um_trace_signals_on();
++			signals_enabled = 1;
++		} else {
++			um_set_signals_trace(1);
++		}
 +	}
 +	errno = save_errno;
++}
++
++int os_signals_wanted(void)
+ {
+-	return !!(signals_pending & SIGALRM_MASK);
++	return signals_enabled && signals_pending;
 +}
 +
 +/* The program stopped, and here is all that came for this CPU meanwhile. */
@@ -2488,7 +2503,7 @@ index 6c993bc8c..42bc71459 100644
  }
  
  void set_sigstack(void *sig_stack, int size)
-@@ -201,17 +264,33 @@ static void (*handlers[_NSIG])(int sig, struct siginfo *si, mcontext_t *mc) = {
+@@ -201,17 +278,33 @@ static void (*handlers[_NSIG])(int sig, struct siginfo *si, mcontext_t *mc) = {
  	[SIGUSR1] = sigusr1_handler,
  };
  
@@ -2524,7 +2539,7 @@ index 6c993bc8c..42bc71459 100644
  void set_handler(int sig)
  {
  	struct sigaction action;
-@@ -267,8 +346,6 @@ static inline void __block_signals(void)
+@@ -267,8 +360,6 @@ static inline void __block_signals(void)
  	if (!signals_enabled)
  		return;
  
@@ -2533,7 +2548,7 @@ index 6c993bc8c..42bc71459 100644
  	signals_enabled = 0;
  }
  
-@@ -278,8 +355,6 @@ static inline void __unblock_signals(void)
+@@ -278,8 +369,6 @@ static inline void __unblock_signals(void)
  		return;
  
  	signals_enabled = 1;
@@ -2542,7 +2557,7 @@ index 6c993bc8c..42bc71459 100644
  }
  
  void block_signals(void)
-@@ -322,11 +397,10 @@ void unblock_signals(void)
+@@ -322,11 +411,10 @@ void unblock_signals(void)
  		 */
  		barrier();
  
@@ -2556,7 +2571,7 @@ index 6c993bc8c..42bc71459 100644
  
  		/*
  		 * We have pending interrupts, so disable signals, as the
-@@ -339,6 +413,9 @@ void unblock_signals(void)
+@@ -339,6 +427,9 @@ void unblock_signals(void)
  		__block_signals();
  		um_trace_signals_off();
  
@@ -2566,7 +2581,7 @@ index 6c993bc8c..42bc71459 100644
  		/*
  		 * Deal with SIGIO first because the alarm handler might
  		 * schedule, leaving the pending SIGIO stranded until we come
-@@ -358,12 +435,17 @@ void unblock_signals(void)
+@@ -358,12 +449,17 @@ void unblock_signals(void)
  
  		/* Do not reenter the handler */
  
@@ -2587,7 +2602,7 @@ index 6c993bc8c..42bc71459 100644
  			return;
  
  		/* Re-enable signals and trace that we're doing so. */
-@@ -421,7 +503,7 @@ void mark_sigio_pending(void)
+@@ -421,7 +517,7 @@ void mark_sigio_pending(void)
  	 * is blocked while this can be called, and the
  	 * timer signal (SIGALRM) cannot happen.
  	 */
@@ -2596,7 +2611,7 @@ index 6c993bc8c..42bc71459 100644
  }
  
  void block_signals_hard(void)
-@@ -465,7 +547,7 @@ void unblock_signals_hard(void)
+@@ -465,7 +561,7 @@ void unblock_signals_hard(void)
  	while (__atomic_load_n(&signals_blocked_pending, __ATOMIC_SEQ_CST)) {
  		if (signals_enabled) {
  			/* signals are enabled so we can touch this */
@@ -2833,10 +2848,10 @@ index e40bc4559..cc621602a 100644
  	/* unreachable */
 diff --git a/arch/um/os-Linux/skas/visit.c b/arch/um/os-Linux/skas/visit.c
 new file mode 100644
-index 000000000..ee8969465
+index 000000000..03b597c5e
 --- /dev/null
 +++ b/arch/um/os-Linux/skas/visit.c
-@@ -0,0 +1,834 @@
+@@ -0,0 +1,861 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * The kernel answers a program in the program's own process (inplace=on).
@@ -2925,8 +2940,10 @@ index 000000000..ee8969465
 +	/* The thread pointer and the ID of its thread in K. */
 +	unsigned long tls;
 +	int thread;
++	/* S looks at what came for this CPU. */
++	int looks;
 +	char stack[16384] __attribute__((aligned(16)));
-+	char irqstack[32768] __attribute__((aligned(16)));
++	char irqstack[65536] __attribute__((aligned(16)));
 +};
 +static struct host_cpu cpus[CONFIG_NR_CPUS];
 +
@@ -3037,6 +3054,8 @@ index 000000000..ee8969465
 +static const unsigned long no_signals = 0, all_signals = ~0UL;
 +/* In S the kernel only expects to be kicked, and faults. */
 +static unsigned long visit_mask;
++/* Only faults. */
++static unsigned long visit_faults;
 +
 +static __always_inline void set_mask(const unsigned long *mask)
 +{
@@ -3361,6 +3380,30 @@ index 000000000..ee8969465
 +	       (vdso_start && pc - vdso_start < 0x4000);
 +}
 +
++/*
++ * The kernel was kicked. What it does then can take long, and has interrupts on
++ * for the most part, so more kicks come. Each of them on top of the last one
++ * would soon be more than the stack holds: the first one does all the work, one
++ * on top of it only what other CPUs wait for.
++ */
++static void kicked(void)
++{
++	struct host_cpu *c = this_cpu();
++
++	if (c->looks) {
++		set_mask(&visit_faults);
++		os_kicked(1);
++		return;
++	}
++	c->looks = 1;
++	do {
++		set_mask(&visit_mask);
++		os_kicked(0);
++		set_mask(&visit_faults);
++	} while (os_signals_wanted());
++	c->looks = 0;
++}
++
 +/* Every signal of S. */
 +static void visit_trap(int sig, siginfo_t *si, void *p)
 +{
@@ -3368,12 +3411,10 @@ index 000000000..ee8969465
 +	struct stub_data *d;
 +
 +	if (in_kernel(UC_PC(uc))) {
-+		if (sig == IPI_SIGNAL) {
-+			set_mask(&visit_mask);
-+			os_kicked();
-+		} else {
++		if (sig == IPI_SIGNAL)
++			kicked();
++		else
 +			kernel_signal(sig, si, p);
-+		}
 +		return;
 +	}
 +
@@ -3664,6 +3705,7 @@ index 000000000..ee8969465
 +	vdso_start = getauxval(AT_SYSINFO_EHDR);
 +	visit_mask = ~(1UL << (IPI_SIGNAL - 1) | 1UL << (SIGSEGV - 1) | 1UL << (SIGBUS - 1) |
 +		       1UL << (SIGILL - 1) | 1UL << (SIGFPE - 1) | 1UL << (SIGTRAP - 1));
++	visit_faults = visit_mask | 1UL << (IPI_SIGNAL - 1);
 +	prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
 +	shared_fd = memfd_create("uml-kernel", MFD_CLOEXEC);
 +	if (shared_fd < 0)

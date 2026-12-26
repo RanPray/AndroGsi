@@ -176,7 +176,7 @@ jobs:
             mkdir -p $t/{dev,proc}; gcc -O2 -static -pthread -o $t/init kernel/test/$t.c; sudo mknod $t/dev/console c 5 1; (cd $t; find . | cpio -o -H newc --quiet) > $t.cpio
           done
           for n in inplace=on stubs=8 stubs=1; do for t in threads stress files; do
-            echo "== $t, $n"; timeout -s KILL 60 programs/libkernel.so mem=1G ncpus=4 seccomp=on pin=on $n "stub_exe=$PWD/programs/libstub.so" uml_dir=. umid=t initrd=$t.cpio con=null ssl=null ssl0=null,fd:1 console=ttyS0 < /dev/null > t.txt 2>&1 || true
+            echo "== $t, $n"; rm -f disk.img; truncate -s 300M disk.img; mke2fs -q -t ext4 disk.img; timeout -s KILL 60 programs/libkernel.so mem=1G ncpus=4 ubda=disk.img seccomp=on pin=on $n "stub_exe=$PWD/programs/libstub.so" uml_dir=. umid=t initrd=$t.cpio con=null ssl=null ssl0=null,fd:1 console=ttyS0 < /dev/null > t.txt 2>&1 || true
             sed -n '/Run .init/,$p' t.txt | head -50; grep -q "$t: right" t.txt || BAD="$BAD $t/$n"; pkill -9 -f programs/libkernel.so || true
           done; done
           ls core.* 2> /dev/null && sudo apt-get install -y -q gdb > /dev/null && for c in $(ls core.* | head -3); do gdb -batch -ex "thread apply all bt 16" programs/libkernel.so $c 2>&1 | tail -80; done
