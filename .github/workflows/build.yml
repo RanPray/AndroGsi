@@ -79,7 +79,9 @@ jobs:
       - id: roms
         run: |
           named=$(grep -oP '(?<=\[test )[^]]+' <<< "$MESSAGE") && ONLY="map(select((.rom | test(\"$named\")) and .before == null))"
-          echo "roms=$(jq -c "$ONLY" .github/roms.json)" >> "$GITHUB_OUTPUT"
+          # [settings quality=low hz=90|quality=high]: as if chosen in the app, a start with each.
+          sets=$(grep -oP '(?<=\[settings )[^]]+' <<< "$MESSAGE") || true
+          echo "roms=$(jq -c --arg sets "$sets" "$ONLY | [.[] as \$r | (\$sets | if . == \"\" then \"\" else split(\"|\")[] end) as \$s | \$r + {settings: \$s}]" .github/roms.json)" >> "$GITHUB_OUTPUT"
         env: {MESSAGE: "${{ github.event.head_commit.message }}", ONLY: "${{ contains(github.event.head_commit.message, '[all ROMs]') && '.' || contains(github.event.head_commit.message, '[compare]') && '[.[0,2]]' || '.[:2]' }}"}
       - id: cache
         uses: actions/cache@v4
@@ -216,13 +218,11 @@ jobs:
           (cd rust && cargo build --release); chmod +x programs/*
           if [ ${{ matrix.graphics }} = gpu ]; then sudo apt-get update -q > /dev/null; sudo apt-get install -y -q libepoxy-dev meson ninja-build libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri > /dev/null; gpu/build.sh programs here; fi
       - name: Import
-        env: {MESSAGE: "${{ github.event.head_commit.message }}"}
         run: |
           sudo sysctl -q vm.max_map_count=65530 # as on phones
           [ -z "${{ matrix.url }}" ] || curl -sSfL --retry 3 -o rom.zip "${{ matrix.url }}"
           mkdir -p data out; [ ${{ matrix.graphics }} = gpu ] || echo gpu=off > data/settings
-          # [settings quality=low hz=90] in the message: as if chosen in the app.
-          grep -oP '(?<=\[settings )[^]]+' <<< "$MESSAGE" | tr ' ' '\n' >> data/settings || true; cat data/settings; df -h . | tail -1; free -m | sed -n 2p; nproc
+          tr ' ' '\n' <<< "${{ matrix.settings }}" >> data/settings; cat data/settings; df -h . | tail -1; free -m | sed -n 2p; nproc
           ANDROGSI_DATA=$PWD/data rust/target/release/androgsi-cli import rom.zip 2> /dev/null | tail -n 12
       - name: Boot
         env: {GH_TOKEN: "${{ github.token }}"}
@@ -249,4 +249,4 @@ jobs:
           .github/pictures.sh out; [ -z "${BAD:-}" ]
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
-        with: {name: "test-${{ matrix.rom }}-${{ matrix.graphics }}${{ matrix.before && '-compared' }}", path: out}
+        with: {name: "test-${{ matrix.rom }}-${{ matrix.graphics }}${{ matrix.settings }}${{ matrix.before && '-compared' }}", path: out}
