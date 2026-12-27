@@ -312,7 +312,7 @@ fn main() {
             let sh = |line: &str| if let Ok(o) = Command::new("/system/bin/sh").args(["-c", line]).output() { String::from_utf8_lossy(&o.stdout).lines().for_each(say); };
             if prop("ro.hardware.egl") == "mesa" { sh("timeout 90 /vendor/bin/androgsi-yuv 2>&1 || echo yuv: WRONG: ended with $?"); }
             std::thread::sleep(Duration::from_secs(170));
-            sh("dumpsys SurfaceFlinger | grep -iE 'refresh-rate|vsyncPeriod|fps' | head -4; wm size; wm density; settings get global disable_window_blurs; settings get global window_animation_scale");
+            sh("screencap -p /data/local/tmp/s.png; ls -l /data/local/tmp/s.png; dumpsys SurfaceFlinger | grep -iE 'refresh-rate|vsyncPeriod|fps|GLES|display color|CLIENT|DEVICE|frontend|1088|720x|ExternalTexture|Permanently' | cut -c1-200 | head -30; wm size; wm density; settings get global disable_window_blurs; settings get global window_animation_scale");
             sh("logcat -d -b system,main | grep -iE ' (Build|vintf|VintfObject) *[:(]|consistent' | head -8; timeout 20 vintf 2>&1 | grep -iE 'compat|error|missing|not ' | head -12");
             sh("dumpsys battery | grep -E 'level|status|powered'; dumpsys activity activities | grep -E 'ResumedActivity|Hist  #'; dumpsys power | grep -E 'mWakefulness='; settings get secure user_setup_complete; pm list packages -d; getprop | grep -iE 'blur|computility|visual|glass|flutter|ro.miui'");
         });
