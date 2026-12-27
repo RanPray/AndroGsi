@@ -136,6 +136,12 @@ fn main() {
     image("ubda", "/root");
     if !std::path::Path::new("/root/system/bin/init").exists() { die("the image has no /system/bin/init") }
     image("ubdb", "/root/vendor");
+    // The other partitions of a maker's own firmware. In a GSI they are folders of the system.
+    let line = fs::read_to_string("/proc/cmdline").unwrap_or_default();
+    for (n, p) in line.split(' ').find_map(|a| a.strip_prefix("androgsi.parts=")).unwrap_or("").trim().split(',').filter(|p| !p.is_empty()).enumerate() {
+        dir(&format!("/root/{p}"), 0o755);
+        image(&format!("ubd{}", (b'e' + n as u8) as char), &format!("/root/{p}"));
+    }
     must(&disk("ubdc"), "/root/metadata", "ext4", libc::MS_NOATIME | libc::MS_NODEV | libc::MS_NOSUID, "");
     for d in ["/dev", "/proc", "/sys", "/mnt", "/debug_ramdisk", "/second_stage_resources"] { must(d, &format!("/root{d}"), "", libc::MS_MOVE, ""); }
     unsafe {

@@ -53,7 +53,7 @@ mod tests {
     #[test]
     fn every_text_in_every_language() {
         let mut used = std::collections::BTreeSet::new();
-        for src in [include_str!("ui.rs"), include_str!("system.rs"), include_str!("androbios.rs"), include_str!("lib.rs"), include_str!("apk.rs"), include_str!("rom.rs"), include_str!("machine.rs")] {
+        for src in [include_str!("ui.rs"), include_str!("system.rs"), include_str!("androbios.rs"), include_str!("lib.rs"), include_str!("apk.rs"), include_str!("rom.rs"), include_str!("machine.rs"), include_str!("payload.rs")] {
             for m in ["tr!(\"", "msg!(\""] { for part in src.split(m).skip(1) { used.insert(part.split("\")").next().unwrap().replace("\\\"", "\"")); } }
         }
         let en: Vec<&str> = LANGS[0].texts.lines().collect();

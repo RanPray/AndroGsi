@@ -221,6 +221,7 @@ fn main() {
             let sh = |line: &str| if let Ok(o) = Command::new("/system/bin/sh").args(["-c", line]).output() { String::from_utf8_lossy(&o.stdout).lines().for_each(say); };
             if prop("ro.hardware.egl") == "mesa" { sh("timeout 90 /vendor/bin/androgsi-yuv 2>&1 || echo yuv: WRONG: ended with $?"); }
             std::thread::sleep(Duration::from_secs(170));
+            sh("vintf 2>&1 | grep -iE 'compat|error|missing|not ' | head -12");
             sh("dumpsys battery | grep -E 'level|status|powered'; dumpsys activity activities | grep -E 'ResumedActivity|Hist  #'; dumpsys power | grep -E 'mWakefulness='; settings get secure user_setup_complete; pm list packages -d; getprop | grep -iE 'blur|computility|visual|glass|flutter|ro.miui'");
         });
     }

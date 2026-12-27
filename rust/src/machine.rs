@@ -155,6 +155,10 @@ fn run(os: &Path, name: &str, (w, h): (u32, u32), density: u32) -> io::Result<()
     for (n, file) in [("0r", os.join("system.img")), ("1r", programs.join("libvendor.so")), ("2", os.join("metadata.img")), ("3", os.join("data.img"))] {
         c.arg(format!("ubd{n}={},,AndroGsi", real(file)?));
     }
+    // The other partitions of a maker's own firmware, which init.rs mounts by their names.
+    let parts: Vec<&str> = crate::payload::PARTS[1..].iter().copied().filter(|p| os.join(format!("{p}.img")).exists()).collect();
+    for (n, p) in parts.iter().enumerate() { c.arg(format!("ubd{}r={},,AndroGsi", n + 4, real(os.join(format!("{p}.img")))?)); }
+    if !parts.is_empty() { c.arg(format!("androgsi.parts={}", parts.join(","))); }
     c.args(["virtio_uml.device=gpu:16", "virtio_uml.device=touch:18", "virtio_uml.device=keyboard:18", "virtio_uml.device=net:1"])
         .args(["con=null", "ssl=null", "ssl0=fd:0,fd:1", &format!("ssl1=fd:{0},fd:{0}", logs.as_raw_fd()), "console=ttyS0", "noreboot"])
         .args(["root=", "loop.max_part=7", "printk.devkmsg=on", "log_buf_len=2M", "audit=0", "firmware_class.path=/vendor/firmware"])

@@ -7,8 +7,9 @@ use std::io::{self, Error, Read};
 use std::os::unix::fs::FileExt;
 
 /// `name`: the image's in the zip, or "". `size`: what comes out of it, `crc`: the zip's checksum of that.
+/// `parts`: the partitions of a maker's own firmware, and none of a GSI, which is one image.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Rom { pub name: String, pub size: u64, start: u64, packed: u64, how: Packed, crc: Option<u32> }
+pub struct Rom { pub name: String, pub size: u64, pub parts: Vec<crate::payload::Part>, start: u64, packed: u64, how: Packed, crc: Option<u32> }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Packed { No, Deflate, Xz }
@@ -25,10 +26,15 @@ pub fn read(f: &File) -> io::Result<Rom> {
     f.read_exact_at(&mut head, 0).map_err(|_| bad(msg!("This file holds no GSI")))?;
     if &head[..2] != b"PK" {
         let xz = head == *b"\xFD7zX";
-        let r = Rom { name: String::new(), size: if xz { xz_size(f, len)? } else { len }, start: 0, packed: len, how: if xz { Packed::Xz } else { Packed::No }, crc: None };
+        let r = Rom { name: String::new(), parts: vec![], size: if xz { xz_size(f, len)? } else { len }, start: 0, packed: len, how: if xz { Packed::Xz } else { Packed::No }, crc: None };
         return kind(&r.sample(f)?).map(|_| r);
     }
     let mut all = entries(f, len)?;
+    if let Some(mut r) = all.iter().find(|r| r.name == "payload.bin" && r.how == Packed::No).cloned() {
+        r.parts = crate::payload::read(f, r.start)?;
+        r.size = r.parts.iter().map(|p| p.size).sum();
+        return Ok(r);
+    }
     all.retain(|r| r.name.ends_with(".img"));
     all.sort_by_key(|r| (r.name.rsplit('/').next() != Some("system.img"), u64::MAX - r.size));
     for r in all { if kind(&r.sample(f)?).is_ok() { return Ok(r); } }
@@ -97,7 +103,7 @@ fn entries(f: &File, len: u64) -> io::Result<Vec<Rom>> {
         if f.read_exact_at(&mut h, v[2]).is_err() || &h[..4] != b"PK\x03\x04" { return Err(broken()); }
         let start = v[2] + 30 + u16_at(&h, 26) + u16_at(&h, 28);
         if start.checked_add(v[1]).is_none_or(|e| e > len) { return Err(broken()); }
-        out.push(Rom { name, size: v[0], start, packed: v[1], how: if method == 8 { Packed::Deflate } else { Packed::No }, crc: Some(crc) });
+        out.push(Rom { name, parts: vec![], size: v[0], start, packed: v[1], how: if method == 8 { Packed::Deflate } else { Packed::No }, crc: Some(crc) });
     }
     Ok(out)
 }
@@ -151,6 +157,19 @@ impl Rom {
         if self.crc.is_some_and(|c| c != crc.sum()) { return Err(bad(msg!("The file is damaged. Download it again."))); }
         w.end()
     }
+}
+
+/// The checksum of what a file holds. `at` hears how far it is and can stop it.
+pub fn checksum(f: &File, size: u64, at: &mut dyn FnMut(u64) -> io::Result<()>) -> io::Result<u32> {
+    let (mut b, mut done, mut c) = (vec![0u8; 4 << 20], 0, flate2::Crc::new());
+    while done < size {
+        let n = b.len().min((size - done) as usize);
+        f.read_exact_at(&mut b[..n], done)?;
+        c.update(&b[..n]);
+        done += n as u64;
+        at(done)?;
+    }
+    Ok(c.sum())
 }
 
 /// The kind of file system at the start of an image, or why it is none that a system comes in.
@@ -246,7 +265,7 @@ pub struct Props { pub all: BTreeMap<String, String>, tail: Vec<u8> }
 const WANTED: [&str; 7] = ["ro.build.version.release", "ro.build.version.sdk", "ro.build.display.id", "ro.build.version.security_patch", "ro.product.cpu.abi", "ro.product.product.model", "ro.build.type"];
 
 impl Props {
-    fn look(&mut self, b: &[u8]) {
+    pub fn look(&mut self, b: &[u8]) {
         let mut joint = std::mem::take(&mut self.tail);
         joint.extend_from_slice(&b[..b.len().min(256)]);
         self.lines(&joint);

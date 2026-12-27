@@ -113,38 +113,52 @@ fn copy(f: &File, r: &rom::Rom, file: &str, dir: &std::path::Path) -> io::Result
     say(format!("storage: {free} bytes free"));
     if free < r.size { return Err(Error::other(msg!("Not enough free storage"))); }
     std::fs::create_dir_all(dir)?;
-    let out = File::options().read(true).write(true).create(true).truncate(true).open(dir.join("system.img"))?;
+    let new = |name: &str| File::options().read(true).write(true).create(true).truncate(true).open(dir.join(format!("{name}.img")));
     let stop = || if CANCEL.load(SeqCst) { Err(Error::other("cancelled")) } else { Ok(()) };
     let mut props = rom::Props::default();
     let mut told = 0;
-    let (size, sum) = r.unpack(f, &out, &mut props, |done| {
+    let mut at = |done: u64| {
         stop()?;
         if done >> 28 != told || done == r.size { told = done >> 28; say(format!("unpack: {done} of {} bytes", r.size)); }
         set(Phase::Unpacking { done, total: r.size });
         Ok(())
-    })?;
-    if !r.name.is_empty() { say("unpack: the zip's checksum is right".into()); }
-    let mut head = [0; 4096];
-    out.read_exact_at(&mut head, 0)?;
-    say(format!("image: {size} bytes, {}", rom::kind(&head)?));
+    };
+    // Each image with its size and the checksum of what the storage has to hold.
+    let mut images = vec![];
+    if r.parts.is_empty() {
+        let out = new("system")?;
+        let (size, sum) = r.unpack(f, &out, &mut props, &mut at)?;
+        if !r.name.is_empty() { say("unpack: the zip's checksum is right".into()); }
+        images.push((out, size, sum));
+    }
+    let mut before = 0;
+    for p in &r.parts {
+        say(format!("firmware: {} {} bytes", p.name, p.size));
+        let out = new(&p.name)?;
+        let sum = p.unpack(f, &out, &mut props, |done| at(before + done))?;
+        before += p.size;
+        images.push((out, p.size, sum));
+    }
+    for (out, size, _) in &images {
+        let mut head = [0; 4096];
+        out.read_exact_at(&mut head, 0)?;
+        say(format!("image: {size} bytes, {}", rom::kind(&head)?));
+    }
     for (k, v) in &props.all { say(format!("rom: {k}={v}")); }
     if props.get("ro.product.cpu.abi").is_some_and(|a| a != "arm64-v8a") { return Err(Error::other(msg!("This GSI is not for ARM64 phones. Pick the arm64 one."))); }
     // The vendor side is Android 14's, and a system knows the vendor sides of its own time and before.
     if props.get("ro.build.version.sdk").and_then(|v| v.parse::<u32>().ok()).is_some_and(|v| v < 34) { return Err(Error::other(msg!("This GSI is older than Android 14. AndroGsi starts Android 14 and newer."))); }
-    out.sync_all()?;
-    // Out of the memory cache, or the comparison would not see what the storage holds.
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    unsafe { libc::posix_fadvise(std::os::fd::AsRawFd::as_raw_fd(&out), 0, 0, libc::POSIX_FADV_DONTNEED); }
-    let (mut b, mut done, mut c) = (vec![0u8; 4 << 20], 0, flate2::Crc::new());
-    while done < size {
-        stop()?;
-        let n = b.len().min((size - done) as usize);
-        out.read_exact_at(&mut b[..n], done)?;
-        c.update(&b[..n]);
-        done += n as u64;
-        set(Phase::Verifying { done, total: size });
+    let size: u64 = images.iter().map(|i| i.1).sum();
+    let mut before = 0;
+    for (out, n, sum) in &images {
+        out.sync_all()?;
+        // Out of the memory cache, or the comparison would not see what the storage holds.
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        unsafe { libc::posix_fadvise(std::os::fd::AsRawFd::as_raw_fd(out), 0, 0, libc::POSIX_FADV_DONTNEED); }
+        let now = rom::checksum(out, *n, &mut |done| { stop()?; set(Phase::Verifying { done: before + done, total: size }); Ok(()) })?;
+        if now != *sum { return Err(Error::other(msg!("The storage gave back something else than was written. Try again."))); }
+        before += n;
     }
-    if c.sum() != sum { return Err(Error::other(msg!("The storage gave back something else than was written. Try again."))); }
     say(format!("compare: {size} bytes on the storage are right"));
     let name = match props.get("ro.build.version.release") { Some(v) => format!("Android {v}"), None => file.to_string() };
     let mut about = format!("name={name}\nfile={file}\nsize={size}\n");
