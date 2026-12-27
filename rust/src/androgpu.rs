@@ -66,6 +66,22 @@ impl Screen {
 struct Resource { w: u32, h: u32, red: bool, px: Vec<u8>, backing: Vec<(u64, u32)>, iov: Box<[Iov]> }
 
 /// The formats R8G8B8A8, R8G8B8X8 and the first as sRGB.
+/// TEMPORARY: uploads of nothing but zeros, and how often each command came.
+#[cfg(not(target_os = "android"))]
+static NOTHING: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+#[cfg(not(target_os = "android"))]
+fn count(w: &[u32]) {
+    static N: std::sync::Mutex<(u32, [u32; 256])> = std::sync::Mutex::new((0, [0; 256]));
+    let mut n = N.lock().unwrap();
+    let mut i = 0;
+    while i < w.len() { n.1[(w[i] & 255) as usize] += 1; i += (w[i] >> 16) as usize + 1; }
+    n.0 += 1;
+    if [100, 300, 900, 2700].contains(&n.0) {
+        let t: Vec<String> = n.1.iter().enumerate().filter(|(_, c)| **c > 0).map(|(o, c)| format!("{o}:{c}")).collect();
+        log::info!("blank: after {} commands, {} uploads of zeros: {}", n.0, NOTHING.load(std::sync::atomic::Ordering::Relaxed), t.join(" "));
+    }
+}
+
 fn red_first(format: u32) -> bool { matches!(format, 67 | 134 | 104) }
 
 pub struct Gpu {
@@ -227,7 +243,13 @@ impl Gpu {
                 let (version, size) = v.abilities(set);
                 (0x1102, [set, version, size, 0].iter().flat_map(|v| v.to_le_bytes()).collect())
             }
-            0x109 => (0x1103, v.fill(n(0), n(1))),
+            0x109 => {
+                let f = v.fill(n(0), n(1));
+                // TEMPORARY: why some starts show no pictures.
+                #[cfg(not(target_os = "android"))]
+                log::info!("blank: set {} version {}, {} bytes, sum {:x}: {}", n(0), n(1), f.len(), f.iter().fold(0u64, |h, b| (h ^ *b as u64).wrapping_mul(0x100000001b3)), f.chunks(4).map(|c| c.iter().rev().map(|b| format!("{b:02x}")).collect::<String>()).collect::<Vec<_>>().join(" "));
+                (0x1103, f)
+            }
             0x200 | 0x201 => done(v.context(context, t == 0x200)),
             0x202 | 0x203 => { v.link(context, n(0), t == 0x202); OK }
             0x204 => {
@@ -235,10 +257,17 @@ impl Gpu {
                 self.resources.insert(n(0), Resource { w: n(4), h: n(5), red: red_first(n(2)), ..Default::default() });
                 OK
             }
+            #[cfg(not(target_os = "android"))]
+            0x205 if { let r = self.resources.get(&n(8)); NOTHING.fetch_add(r.is_some_and(|r| !r.iov.is_empty() && r.iov.iter().all(|i| unsafe { std::slice::from_raw_parts(i.base, i.len) }.iter().all(|b| *b == 0))) as u32, std::sync::atomic::Ordering::Relaxed); false } => OK,
             0x205 | 0x206 => done(self.resources.contains_key(&n(8)) && speed::SEND.time(|| v.transfer(t == 0x205, n(8), context, n(9), (n(10), n(11)), std::array::from_fn(n), n(6) as u64 | (n(7) as u64) << 32))),
             0x207 => {
                 let mut words: Vec<u32> = b.get(32..32 + n(0) as usize).unwrap_or(&[]).chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
-                done(speed::DRAW.time(|| v.submit(context, &mut words)))
+                #[cfg(not(target_os = "android"))]
+                count(&words);
+                let ok = speed::DRAW.time(|| v.submit(context, &mut words));
+                #[cfg(not(target_os = "android"))]
+                v.errors(context);
+                done(ok)
             }
             t => { log::info!("androgpu: command {t:#x}"); (0x1200, vec![]) }
         }

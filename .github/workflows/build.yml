@@ -246,7 +246,7 @@ jobs:
           tr ' ' '\n' <<< "${{ matrix.settings }}" >> data/settings; cat data/settings; df -h . | tail -1; free -m | sed -n 2p; nproc
           ANDROGSI_DATA=$PWD/data rust/target/release/androgsi-cli import rom.zip 2> /dev/null | tail -n 12
       - name: Boot
-        env: {GH_TOKEN: "${{ github.token }}"}
+        env: {GH_TOKEN: "${{ github.token }}", MESSAGE: "${{ github.event.head_commit.message }}"}
         run: |
           export ANDROGSI_DATA=$PWD/data ANDROGSI_KERNEL=$PWD/programs EGL_PLATFORM=surfaceless LD_LIBRARY_PATH=$PWD/programs ANDROGSI_ARGS="androgsi.test androidboot.androgsi.test=1${{ contains(github.event.head_commit.message, '[poison]') && ' page_poison=1' || '' }}${{ contains(github.event.head_commit.message, '[setup]') && '' || ' androidboot.androgsi.setup=DISABLED' }}" ANDROGSI_ENGINE=${{ contains(github.event.head_commit.message, '[usual]') && 'usual' || 'fast' }}
           curl -sSfL --retry 3 -o test.apk https://f-droid.org/F-Droid.apk
@@ -254,6 +254,18 @@ jobs:
             for o in ready "battery 57 3 0 312" "wait 60" "apk test.apk" "wait 30" "tap 477 1425" "wait 30" "key 143" "wait 3" ${{ matrix.rom == 'xos-17' && '"tap 580 1505" "wait 5"' || '' }} "swipe 360 1500 360 300" "wait 45" "key 172" "wait 45" $(seq 20) crashes end; do case "$o" in [0-9]*) printf "swipe 360 1300 360 500\nwait 1\nswipe 360 500 360 1300\nwait 1\n";; *) echo "$o";; esac; done |
               TZ=Asia/Jakarta timeout -s KILL 940 rust/target/release/androgsi-cli boot 900 "$1" > "$1/run.txt" 2>&1 || true
           }
+          # TEMPORARY, [starts 12]: that many short starts, one after another, to catch what goes wrong only now and then.
+          N=$(grep -oP '(?<=\[starts )\d+' <<< "$MESSAGE" || true)
+          if [ -n "$N" ]; then
+            for i in $(seq $N); do
+              mkdir s$i; cp data/settings keep; [ $((i % 3)) = 0 ] && echo once=1 >> data/settings
+              timeout -s KILL 90 rust/target/release/androgsi-cli boot ${{ matrix.rom == 'lineage-24' && 50 || 45 }} s$i < /dev/null > s$i/run.txt 2>&1 || true; cp keep data/settings
+              C=$(grep -E '^picture' s$i/run.txt | sed -E 's/.*, ([0-9]+) colours/\1/' | tr '\n' ' ')
+              echo "====== start $i, $([ $((i % 3)) = 0 ] && echo alone || echo second): $(awk '{m=0; for(i=1;i<=NF;i++) if($i>m) m=$i; print m>100 ? "right" : "BLANK"}' <<< "$C"): $C"
+              grep -E 'blank: |virgl: ' s$i/run.txt || true
+            done
+            exit
+          fi
           # First with the kernel of an older run (roms.json), on the same computer: they differ too much to compare two.
           if [ -n "${{ matrix.before }}" ]; then
             mkdir before; cp -r programs older; rm older/lib{kernel,stub}.so; gh run download "${{ matrix.before }}" -n kernel -D k; cp k/lib{kernel,stub}.so older/; chmod +x older/*

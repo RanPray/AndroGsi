@@ -273,6 +273,19 @@ impl Virgl {
         if self.drawn.get() == 0 { let _ = std::fs::write(trying(), ""); self.drawn.set(1); }
         unsafe { (self.api.submit_cmd)(words.as_mut_ptr().cast(), context as _, words.len() as _) == 0 }
     }
+    /// TEMPORARY: what OpenGL itself says against the commands.
+    #[cfg(not(target_os = "android"))]
+    pub fn errors(&self, context: u32) {
+        static SAID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let Some(e) = egl() else { return };
+        unsafe {
+            let f = (e.api.eglGetProcAddress)(c"glGetError".as_ptr());
+            if f.is_null() { return; }
+            let f = std::mem::transmute::<*mut c_void, unsafe extern "C" fn() -> u32>(f);
+            let g = f();
+            if g != 0 && SAID.fetch_add(1, SeqCst) < 30 { log::info!("blank: OpenGL error {g:#x} in context {context}"); }
+        }
+    }
     /// A picture was shown. 60 after the first commands: the GPU's driver works.
     pub fn shown(&self) {
         let n = self.drawn.get();
