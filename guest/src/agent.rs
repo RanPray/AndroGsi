@@ -99,9 +99,15 @@ fn harmony() -> ! {
     if test {
         std::thread::spawn(|| {
             let sh = |line: &str| if let Ok(o) = Command::new("/system/bin/sh").args(["-c", line]).output() { String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).lines().for_each(|l| say(&format!("test: {l}"))); };
-            for line in ["ls -l /dev/input /dev/uinput", "cat /proc/bus/input/devices", "ls -l /proc/$(pidof multimodalinput)/fd | grep -E 'input|event'", "hilog -x | grep -iE 'mmi|libinput|InputDevice' | tail -60", "hidumper -s 3101 -a -d | head -30", "hidumper -s 3308 | head -20", "hilog -x | grep -iE 'screenlock|keyguard|wakeup|bright' | tail -30"] {
-                sh(&format!("timeout 20 sh -c \"{}\"", line.replace('$', "\\$")));
+            for line in ["hilog -r; power-shell wakeup; sleep 1; uinput -T -m 360 1440 360 320 400; sleep 3; hilog -x | grep -vE 'ffrt|DE N|resource_schedule' | cut -c1-260 | head -700",
+                "uitest uiInput swipe 360 1400 360 300 2000; echo uitest $?", "uitest dumpLayout -p /data/local/tmp/l.json; echo dump $?; head -c 6000 /data/local/tmp/l.json",
+                "hidumper -ls | head -c 3000; echo hidumper $?", "hidumper -s WindowManagerService -a '-a' | head -60", "hidumper -s ScreenlockService -a '-h' | head -20; hidumper -s MultimodalInput -a '-d' | head -40",
+                "param get | grep -iE 'oobe|setup|provision|lock|mmitest|factory|runmode' | head -40", "aa dump -a | grep -iE 'ability name|state #|bundle name' | head -60"] {
+                sh(&format!("timeout 40 sh -c \"{}\" 2>&1", line.replace('$', "\\$")));
             }
+            // The way of a HAP, with one that has its maker's signature.
+            sh("cp $(ls /system/app/Calculator/*.hap | head -1) /data/local/tmp/t.hap; chmod 644 /data/local/tmp/t.hap; ls -l /data/local/tmp/t.hap");
+            say(&format!("test: hap: {:?}", Command::new("/system/bin/bm").args(["install", "-r", "-p", "/data/local/tmp/t.hap"]).uid(2000).gid(2000).output().map(|o| String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).to_string())));
             std::thread::sleep(Duration::from_secs(20));
             sh("aa start -b com.huawei.hmsapp.appgallery -a MainAbility; bm dump -n com.huawei.hmsapp.appgallery | grep -E 'versionName|\"mainEntry|appProvisionType|\"mainAbility' | head");
             std::thread::sleep(Duration::from_secs(40));
