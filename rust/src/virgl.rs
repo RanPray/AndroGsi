@@ -278,6 +278,7 @@ impl Virgl {
     pub fn errors(&self, context: u32) {
         static SAID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let Some(e) = egl() else { return };
+        if crate::settings::get("errors").is_none() { return; }
         unsafe {
             let f = (e.api.eglGetProcAddress)(c"glGetError".as_ptr());
             if f.is_null() { return; }

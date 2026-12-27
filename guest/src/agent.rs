@@ -25,8 +25,8 @@ fn serve(s: TcpStream, hap: bool) -> std::io::Result<()> {
                 if !t.contains("success") {
                     if let Ok(o) = Command::new("/system/bin/hilog").arg("-x").output() {
                         let text = String::from_utf8_lossy(&o.stdout).to_string();
-                        let of: Vec<&str> = text.lines().filter(|l| ["BMS", "BundleMgr", "installd", "Installer", "CodeSign", "code_sign", "AppVerify", "HapVerify", "SignatureTools"].iter().any(|n| l.contains(n)) && [" E ", " W ", " F "].iter().any(|n| l.contains(n))).collect();
-                        for l in &of[of.len().saturating_sub(40)..] { say(&format!("hap: {l}")); }
+                        let of: Vec<&str> = text.lines().filter(|l| ["/foundation/", "/accesstoken_ser", "/installs/", "/bm/", "/key_enable", "/local_code_sig"].iter().any(|n| l.contains(n)) && ["BMS", "Bundle", "ermission", "oken", "nstall", "ign"].iter().any(|n| l.contains(n))).collect();
+                        for l in &of[of.len().saturating_sub(70)..] { say(&format!("hap: {l}")); }
                     }
                 }
                 writeln!(w, "{} {t}", if t.contains("success") { "done" } else { "failed" })?;
