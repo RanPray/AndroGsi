@@ -56,6 +56,11 @@ pub fn touch(id: u64, phase: u8, x: i32, y: i32) {
     let mut d = DOWN.lock().unwrap();
     let Some(slot) = d.0.iter().position(|f| *f == if phase == 0 { None } else { Some(id) }) else { return };
     let first = d.0.iter().all(Option::is_none);
+    // Off its charger a ROM turns its screen off, and there is no power button here: the first touch after a while wakes it, as the
+    // key for that alone (143), which does nothing to a screen that is on.
+    static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+    let last = LAST.lock().unwrap().replace(std::time::Instant::now());
+    if phase == 0 && last.is_none_or(|l| l.elapsed().as_secs() >= 3) { key(143, true); key(143, false); }
     let mut e = vec![(3, SLOT, slot as i32)];
     match phase {
         0 => { d.0[slot] = Some(id); d.1 = (d.1 + 1) & 0xFFFF; e.extend([(3, FINGER, d.1), (3, X, x), (3, Y, y)]); if first { e.push((1, 0x14A, 1)); } }

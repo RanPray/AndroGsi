@@ -671,7 +671,7 @@ index c727e56ba..4f02083ae 100644
  
  #endif
 diff --git a/arch/um/include/asm/pgtable.h b/arch/um/include/asm/pgtable.h
-index 88ea84343..8be6218bd 100644
+index 88ea84343..5dac7a425 100644
 --- a/arch/um/include/asm/pgtable.h
 +++ b/arch/um/include/asm/pgtable.h
 @@ -17,6 +17,7 @@
@@ -704,6 +704,15 @@ index 88ea84343..8be6218bd 100644
  #define set_ptes set_ptes
  static inline void set_ptes(struct mm_struct *mm, unsigned long addr,
  			    pte_t *ptep, pte_t pte, int nr)
+@@ -242,7 +249,7 @@ static inline void set_ptes(struct mm_struct *mm, unsigned long addr,
+ 		if (--nr == 0)
+ 			break;
+ 		ptep++;
+-		pte = __pte(pte_val(pte) + (nr << PFN_PTE_SHIFT));
++		pte = __pte(pte_val(pte) + (1UL << PFN_PTE_SHIFT));
+ 	}
+ 
+ 	um_tlb_mark_sync(mm, addr, addr + length);
 diff --git a/arch/um/include/asm/processor-generic.h b/arch/um/include/asm/processor-generic.h
 index ee8e398f7..0d1e5d906 100644
 --- a/arch/um/include/asm/processor-generic.h
@@ -1686,10 +1695,23 @@ index c98b295a2..4727aabfc 100644
  	return 0;
  }
 diff --git a/arch/um/kernel/skas/stub_exe.c b/arch/um/kernel/skas/stub_exe.c
-index 002e62ade..978a0fbaf 100644
+index 002e62ade..63df23ad4 100644
 --- a/arch/um/kernel/skas/stub_exe.c
 +++ b/arch/um/kernel/skas/stub_exe.c
-@@ -185,8 +185,10 @@ noinline static void real_init(void)
+@@ -129,6 +129,12 @@ noinline static void real_init(void)
+ 				    (unsigned long)&sa, 0, sizeof(sa.sa_mask));
+ 		if (res != 0)
+ 			stub_syscall1(__NR_exit, 20);
++
++		/* arm64: a jump to an odd address. */
++		res = stub_syscall4(__NR_rt_sigaction, SIGBUS,
++				    (unsigned long)&sa, 0, sizeof(sa.sa_mask));
++		if (res != 0)
++			stub_syscall1(__NR_exit, 21);
+ 	}
+ 
+ 	/*
+@@ -185,8 +191,10 @@ noinline static void real_init(void)
  			BPF_STMT(BPF_LD | BPF_W | BPF_ABS,
  				 offsetof(struct seccomp_data, nr)),
  
@@ -1701,7 +1723,7 @@ index 002e62ade..978a0fbaf 100644
  				 7, 0),
  			BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K,__NR_recvmsg,
  				 6, 0),
-@@ -212,10 +214,10 @@ noinline static void real_init(void)
+@@ -212,10 +220,10 @@ noinline static void real_init(void)
  			BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_rt_sigreturn,
  				 1, 0),
  
