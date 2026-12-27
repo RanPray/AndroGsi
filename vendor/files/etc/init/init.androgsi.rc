@@ -19,8 +19,6 @@ on early-init
     setprop debug.hwui.renderer skiagl
     setprop debug.renderengine.backend skiaglthreaded
     setprop ro.zygote.disable_gl_preload 1
-    # ColorOS and OxygenOS GSIs lack a library that their netd wants, and it crashes while it logs that.
-    setprop log.tag.netd W
     # Nothing OS starts no storage without it, and it waits for a phone's boot loader to name a slot.
     enable update_engine
     # The ROM's own first setup; the test does without.

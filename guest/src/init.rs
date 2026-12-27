@@ -121,6 +121,15 @@ fn setup_shown() {
     }
 }
 
+/// ColorOS and OxygenOS GSIs come without the update of a library, and their netd crashes while it logs that. In the empty folder it
+/// finds the library it already has, which it can open.
+fn oplus() {
+    let (all, empty) = ("/system/system_ext/lib64", "/system/system_ext/lib64/oplusex/com.oplus.NetworkAssistSys");
+    if fs::metadata(empty).is_ok() && fs::metadata(format!("{all}/liboplusNetd.so")).is_ok() && fs::metadata(format!("{empty}/liboplusNetd.so")).is_err() {
+        say(if mount(all, empty, "", libc::MS_BIND, "") { "netd gets its library" } else { "netd stays without its library" });
+    }
+}
+
 fn main() {
     // What AOSP's first stage sets up (system/core/init/first_stage_init.cpp), in its order and with its permissions.
     unsafe { libc::umask(0); }
@@ -179,6 +188,7 @@ fn main() {
         }
         let env = c(&format!("FIRST_STAGE_STARTED_AT={}", t.tv_sec as i64 * 1_000_000_000 + t.tv_nsec as i64));
         if !fs::read_to_string("/proc/cmdline").is_ok_and(|l| l.contains("androgsi.setup=DISABLED")) { setup_shown(); }
+        oplus();
         code_again();
         costs();
         say("the GSI's own init takes over");
