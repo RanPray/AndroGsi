@@ -35,10 +35,12 @@ run meson setup drm/out drm --cross-file cross.txt --prefix "$W/root" --libdir l
   -Dintel=disabled -Dradeon=disabled -Damdgpu=disabled -Dnouveau=disabled -Dvmwgfx=disabled -Dfreedreno=disabled -Dvc4=disabled -Detnaviv=disabled \
   -Dcairo-tests=disabled -Dman-pages=disabled -Dvalgrind=disabled -Dtests=false
 run ninja -C drm/out install
+# Android's own zlib comes without a word for pkg-config.
+printf 'Name: zlib\nDescription: of Android\nVersion: 1.3\nLibs: -lz\nCflags:\n' > root/lib/pkgconfig/zlib.pc
 # Not for Android as a platform: that needs libraries which Android keeps from apps.
 run meson setup mesa/out mesa --cross-file cross.txt --libdir lib -Dbuildtype=release -Db_ndebug=true -Dplatforms= -Dgallium-drivers=zink \
   -Dvulkan-drivers=freedreno -Dfreedreno-kmds=kgsl -Dglx=disabled -Dgbm=disabled -Degl=enabled -Dgles1=disabled -Dgles2=enabled -Dllvm=disabled \
-  -Dexpat=disabled -Dxmlconfig=disabled -Dzstd=disabled -Dzlib=disabled -Dvideo-codecs= -Dshader-cache=enabled \
+  -Dexpat=disabled -Dxmlconfig=disabled -Dzstd=disabled -Dzlib=enabled -Dvideo-codecs= -Dshader-cache=enabled \
   -Degl-lib-suffix=_turnip -Dgles-lib-suffix=_turnip -Dbuild-tests=false
 run ninja -C mesa/out
 mkdir inst; DESTDIR=$W/inst run ninja -C mesa/out install
