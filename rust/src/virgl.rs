@@ -115,6 +115,13 @@ pub struct Virgl { api: Api, calls: Box<Callbacks>, drawn: Cell<u32> }
 /// The library is in use. The system before this one lets go of it on its own thread, a moment after its end.
 static TAKEN: AtomicBool = AtomicBool::new(false);
 
+/// Until the system before has let go of the GPU. A start that began in between drew nothing but backgrounds in 3 of 10 tests, and
+/// in none of 12 that began after.
+pub fn settle() {
+    let began = std::time::Instant::now();
+    while TAKEN.load(SeqCst) && began.elapsed().as_secs() < 5 { std::thread::sleep(std::time::Duration::from_millis(20)); }
+}
+
 fn library() -> String {
     #[cfg(target_os = "android")]
     return format!("{}/libvirglrenderer.so", crate::android::native_dir());
