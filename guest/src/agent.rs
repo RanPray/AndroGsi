@@ -267,11 +267,26 @@ fn busiest() {
     loop {
         std::thread::sleep(Duration::from_secs(60));
         let now = read();
-        let mut spent: Vec<(u64, &str)> = now.iter().map(|(id, (name, t))| (t.saturating_sub(before.get(id).map_or(0, |b| b.1)), name.as_str())).collect();
+        let mut spent: Vec<(u64, &str, u32)> = now.iter().map(|(id, (name, t))| (t.saturating_sub(before.get(id).map_or(0, |b| b.1)), name.as_str(), *id)).collect();
         spent.sort_by(|a, b| b.cmp(a));
         // A tick is a hundredth of a second, so 6000 are one processor for the minute.
-        let l: Vec<String> = spent.iter().take(8).map(|(t, name)| format!("{name} {}%", t / 60)).collect();
+        let l: Vec<String> = spent.iter().take(8).map(|(t, name, _)| format!("{name} {}%", t / 60)).collect();
         say(&format!("busy {}%: {}", spent.iter().map(|s| s.0).sum::<u64>() / 60, l.join(", ")));
+        // Which of its threads, over five seconds: the system's own processes have a hundred.
+        for (_, name, id) in spent.iter().filter(|s| s.0 / 60 >= 15).take(2) {
+            let threads = || -> std::collections::HashMap<std::ffi::OsString, (String, u64)> {
+                std::fs::read_dir(format!("/proc/{id}/task")).into_iter().flatten().flatten().filter_map(|e| {
+                    let stat = std::fs::read_to_string(e.path().join("stat")).ok()?;
+                    let (name, rest) = stat.split_once('(')?.1.rsplit_once(')')?;
+                    Some((e.file_name(), (name.into(), rest.split_whitespace().skip(11).take(2).filter_map(|v| v.parse::<u64>().ok()).sum())))
+                }).collect()
+            };
+            let was = threads();
+            std::thread::sleep(Duration::from_secs(5));
+            let mut t: Vec<(u64, String)> = threads().into_iter().map(|(id, (name, t))| (t.saturating_sub(was.get(&id).map_or(0, |w| w.1)), name)).filter(|t| t.0 > 0).collect();
+            t.sort_by(|a, b| b.cmp(a));
+            say(&format!("busy {name}: {}", t.iter().take(8).map(|(t, n)| format!("{n} {}%", t / 5)).collect::<Vec<_>>().join(", ")));
+        }
         before = now;
     }
 }
