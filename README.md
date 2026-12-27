@@ -107,15 +107,14 @@ AndroGsi is GPL-3.0, see [LICENSE](LICENSE). Copyright (C) 2026 RanPray and the 
 
 | Part | From | Licence |
 |---|---|---|
-| App shell, drawing kit, look | [Androi](https://github.com/RanPray/Androi), the same author | GPL-3.0 |
+| App shell, drawing kit | [Androi](https://github.com/RanPray/Androi), the same author | GPL-3.0 |
+| Look: the cards, lists, sheets and colours of the app | Drawn anew in Rust after the design of OneOS, Copyright 2026 The OneOS Authors. None of its code or pictures is here | Apache-2.0 |
 | Virtual devices, network, kernel build | AndroPC, the same author | GPL-3.0 |
 | Vendor side of the ROM | [Cuttlefish](https://source.android.com/docs/devices/cuttlefish) of the Android Open Source Project, the build named in `vendor/build.sh` | Apache-2.0 and others. Notices are in the APK, `assets/vendor-licenses.txt.gz` |
 | Mesa's virgl, the ROM's OpenGL driver | [Mesa](https://mesa3d.org) | MIT and others. Notices are in the vendor image |
 | Kernel | [Linux](https://kernel.org), and its User-Mode port to ARM64, [linux-um-arm64](https://github.com/ProSteve123GH/linux-um-arm64) | GPL-2.0. A program of its own; its source is the commit named in `kernel/build.sh` plus `kernel/patches` |
 | virglrenderer, the ROM's OpenGL on the phone's GPU | [virglrenderer](https://gitlab.freedesktop.org/virgl/virglrenderer) and [libepoxy](https://github.com/anholt/libepoxy) | MIT. Notices are in the APK, `assets/gpu-licenses.txt` |
-| Liquid Glass lens (`rust/src/shaders/glass.wgsl`) | [Liquid-Glass-Android](https://github.com/QWEA0/Liquid-Glass-Android), ported from AGSL | MIT, Copyright (c) 2025-2026 pandadog |
 | Share the log (`LogShare.java`, `LogProvider.java`) | Androi, adapted from [iDroid](https://github.com/tiann/iDroid) | GPL-3.0 |
-| Glass press motion (`rust/src/draw.rs`) | Glasmio | Apache-2.0, `licenses/Glasmio-LICENSE.txt` |
 | Inter, JetBrains Mono | Their project authors | SIL OFL 1.1, beside the fonts |
 | Icons | Lucide | ISC, beside the icons |
 

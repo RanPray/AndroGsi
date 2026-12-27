@@ -79,12 +79,12 @@ public class MainActivity extends NativeActivity {
     @Override
     public void onWindowFocusChanged(boolean focus) { super.onWindowFocusChanged(focus); if (focus && full) bars(); }
 
-    /** `what` comes back with the file: "rom" or "apk". */
+    /** `what` comes back with the file: "rom", "apk" or "cover". */
     public void pick(String what) {
         runOnUiThread(() -> {
             kind = what;
-            // Many file apps have no type for either.
-            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+            // Many file apps have no type for a ROM or an APK.
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(what.equals("cover") ? "image/*" : "*/*");
             try { startActivityForResult(i, PICK); } catch (Exception ignored) { }
         });
     }
@@ -100,6 +100,67 @@ public class MainActivity extends NativeActivity {
             if (c != null && c.moveToFirst() && c.getString(0) != null) return c.getString(0).replace('\n', ' ');
         } catch (RuntimeException ignored) { }
         return "ROM";
+    }
+
+    /** `ask`: the question, and in a second line the name as it is. The new one comes back like a picked file, of the kind "name". */
+    public void askName(String ask) {
+        String[] q = ask.split("\n", 2);
+        runOnUiThread(() -> {
+            boolean dark = !night().isEmpty();
+            android.content.Context c = new android.view.ContextThemeWrapper(this, dark ? android.R.style.Theme_DeviceDefault_Dialog_Alert : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert);
+            android.widget.EditText e = new android.widget.EditText(c);
+            e.setText(q[1]);
+            e.setSelectAllOnFocus(true);
+            e.setSingleLine();
+            e.setFilters(new android.text.InputFilter[] { new android.text.InputFilter.LengthFilter(40) });
+            android.widget.FrameLayout f = new android.widget.FrameLayout(c);
+            int pad = (int) (22 * getResources().getDisplayMetrics().density);
+            f.setPadding(pad, pad / 2, pad, 0);
+            f.addView(e);
+            android.app.AlertDialog d = new android.app.AlertDialog.Builder(c).setTitle(q[0]).setView(f).setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, (x, y) -> picked = "name\n" + e.getText().toString().replace('\n', ' ') + "\n-").create();
+            d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+            d.show();
+            e.requestFocus();
+        });
+    }
+
+    /** The picture at `uri`, cut to fill `w` x `h`, as a PNG at `path`. */
+    public boolean cover(String uri, String path, int w, int h) {
+        try {
+            android.graphics.Bitmap in = android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(getContentResolver(), Uri.parse(uri)), (d, i, s) -> {
+                d.setAllocator(android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE);
+                // A photo of the whole sensor takes hundreds of MB as pixels.
+                d.setTargetSampleSize(Math.max(1, Math.min(i.getSize().getWidth() / w, i.getSize().getHeight() / h)));
+            });
+            android.graphics.Bitmap out = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+            float k = Math.max((float) w / in.getWidth(), (float) h / in.getHeight());
+            android.graphics.Matrix m = new android.graphics.Matrix();
+            m.setScale(k, k);
+            m.postTranslate((w - in.getWidth() * k) / 2, (h - in.getHeight() * k) / 2);
+            android.graphics.Canvas c = new android.graphics.Canvas(out);
+            c.drawColor(0xFF000000);
+            c.drawBitmap(in, m, new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
+            java.io.File now = new java.io.File(path + ".new");
+            try (java.io.OutputStream o = new java.io.FileOutputStream(now)) { if (!out.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o)) return false; }
+            return now.renameTo(new java.io.File(path));
+        } catch (Exception | OutOfMemoryError e) { return false; }
+    }
+
+    /** "1" in the phone's dark mode. The bars are made to fit. */
+    @SuppressWarnings("deprecation")
+    public String night() {
+        boolean dark = (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        runOnUiThread(() -> {
+            int back = dark ? 0xFF000000 : 0xFFF1F2F4;
+            getWindow().setStatusBarColor(back);
+            getWindow().setNavigationBarColor(back);
+            if (Build.VERSION.SDK_INT >= 30 && getWindow().getInsetsController() != null) {
+                int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                getWindow().getInsetsController().setSystemBarsAppearance(dark ? 0 : light, light);
+            }
+        });
+        return dark ? "1" : "";
     }
 
     public String picked() { String p = picked; picked = null; return p; }

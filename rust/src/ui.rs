@@ -1,26 +1,28 @@
-//! The screens, in the look of the same author's Androi: Home, Device and Settings behind a glass tab bar, the ROM's own screen,
-//! and two sheets over them: one that shows the ROM start, one that puts APKs into it.
+//! The screens, in One UI's look after the app OneOS: Home with a card for each ROM, a page for one ROM, Settings, the ROM's own
+//! screen, and sheets over them: how the ROM starts, the APKs that go into it, and its name and picture.
 use crate::androbios::{self, Check};
 use crate::atlas::FontW;
 use crate::draw::*;
 use crate::machine::{self, State};
 use crate::system::{self, Phase};
-use crate::{apk, i18n, input, settings, tr};
+use crate::{apk, cover, i18n, input, settings, tr};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Action {
-    None, Tab(usize), ExpandBar, Pick, Cancel, Choose(usize), Remove, Start, Resume, Hide, Stop, Sheet(Sheet), CloseSheet, PickApk, Recheck, Developer, Background,
-    Next(usize), Gpu(bool), Clock(bool), Language(usize), Log, ShareLog, Back, Yes, No,
+    None, Pick, Cancel, Open(usize), Edit(usize), Remove, Start, Resume, Play(usize), Hide, Stop, Sheet(Sheet), CloseSheet, PickApk, Name, Picture, NoPicture, Settings, Developer, Background,
+    Next(usize), Gpu(bool), Clock(bool), Language, Log, ShareLog, Back, Yes, No,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Sheet { Boot, Apk }
+pub enum Sheet { Boot, Apk, Edit }
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Screen { Main, Rom, Log }
+pub enum Screen { Home, Page, Settings, Log, Rom }
 #[derive(Clone, Copy, PartialEq)]
 enum Confirm { Remove, Stop }
 
 struct Hit { x: f32, y: f32, w: f32, h: f32, a: Action }
-struct Touch { id: u64, x0: f32, y0: f32, y: f32, drag: bool, hit: Option<Action>, sheet: bool }
+#[derive(Clone, Copy, PartialEq)]
+enum Drag { No, Down, Across }
+struct Touch { id: u64, x0: f32, y0: f32, x: f32, y: f32, drag: Drag, hit: Option<Action>, sheet: bool }
 
 pub struct Ui {
     pub w: f32,
@@ -29,28 +31,26 @@ pub struct Ui {
     pub bottom: f32,
     pub gpu: String,
     pub screen: Screen,
-    tab: usize,
     oses: Vec<system::Os>,
-    /// The ROM that Start starts.
+    /// The folder of the ROM that was started last.
+    pub running: String,
+    /// The ROM in the middle of Home, or the card behind them all, which imports one.
     chosen: usize,
+    /// Where Home's row of cards is, in cards.
+    row: Spring,
     checks: Vec<Check>,
-    scroll: [Scroll; 4],
+    scroll: [Scroll; 5],
     hits: Vec<Hit>,
     touch: Option<Touch>,
     press: Spring,
     pressed: Action,
     trans: Spring,
-    lens: Spring,
-    lift: Spring,
-    compact: Spring,
-    compact_drag: f32,
     sheet: Sheet,
     /// 0 closed, 1 open.
     up: Spring,
     confirm: Option<Confirm>,
     asked: Confirm,
-    dlg: Fade,
-    dlg_scale: Fade,
+    dlg: Spring,
     toast: Option<(String, f32)>,
     /// Seconds since the start, for the motion of what waits.
     time: f32,
@@ -63,39 +63,58 @@ pub struct Ui {
 
 /// The settings that a tap moves on, and the values they can have; "" is how they come.
 const CHOICES: [(&str, &[&str]); 2] = [("ram", &["", "3", "4", "6", "8"]), ("cpus", &["", "2", "4", "6"])];
-const LOG: usize = 3;
 
 pub fn gb(n: u64) -> String { format!("{:.1} GB", n as f64 / 1e9) }
 
-/// Choice: a segmented control of (label, chosen, action).
-enum Row { Choice(&'static str, &'static str, Vec<(String, bool, Action)>), Value(&'static str, &'static str, String, Action), Danger(&'static str, &'static str, Action) }
+/// A row of a list. Value: its value stands under it in green. Switch: what a tap makes of it.
+enum Row { Value(&'static str, &'static str, String, Action), Switch(&'static str, &'static str, bool, Action), Danger(&'static str, &'static str, Action) }
 
 impl Ui {
     pub fn new() -> Self {
         let oses = system::installed();
+        cover::load(&oses);
+        let chosen = oses.len().saturating_sub(1);
         Ui {
-            w: 393.0, h: 852.0, top: 0.0, bottom: 0.0, gpu: String::new(), screen: Screen::Main, tab: 0, chosen: oses.len().saturating_sub(1), oses, checks: vec![],
-            scroll: [Scroll::default(); 4], hits: vec![], touch: None, press: Spring::stiff(0.0, 0.5, 300.0), pressed: Action::None, trans: Spring::ios(1.0, 1.0, 0.3),
-            lens: Spring::ios(0.0, 0.85, 0.4), lift: Spring::stiff(0.0, 0.625, 541.5), compact: Spring::ios(0.0, 0.9, 0.35), compact_drag: 0.0,
-            sheet: Sheet::Boot, up: Spring::ios(0.0, 0.86, 0.42), confirm: None, asked: Confirm::Stop, dlg: Fade::new(0.0), dlg_scale: Fade::new(1.2),
+            w: 393.0, h: 852.0, top: 0.0, bottom: 0.0, gpu: String::new(), screen: Screen::Home, chosen, oses, running: String::new(), row: Spring::ios(chosen as f32, 0.9, 0.38), checks: vec![],
+            scroll: [Scroll::default(); 5], hits: vec![], touch: None, press: Spring::stiff(0.0, 0.8, 500.0), pressed: Action::None, trans: Spring::ios(1.0, 1.0, 0.3),
+            sheet: Sheet::Boot, up: Spring::ios(0.0, 0.92, 0.4), confirm: None, asked: Confirm::Stop, dlg: Spring::ios(0.0, 1.0, 0.28),
             toast: None, time: 0.0, size: (720, 1600), log: vec![], seen: (false, 0, false),
         }
     }
 
-    fn go(&mut self, s: Screen, tab: usize) {
-        if (s, tab) == (self.screen, self.tab) { return; }
+    fn go(&mut self, s: Screen) {
+        if s == self.screen { return; }
         #[cfg(target_os = "android")]
         if (s == Screen::Rom) != (self.screen == Screen::Rom) { crate::android::immersive(s == Screen::Rom); }
-        (self.screen, self.tab) = (s, tab);
+        // A page that is come back to stands where it was.
+        if s as u8 > self.screen as u8 { self.scroll[s as usize] = Scroll::default(); }
+        self.screen = s;
         self.trans = Spring { x: 0.0, v: 0.0, target: 1.0, ..self.trans };
-        self.lens.target = tab as f32;
-        self.compact.target = 0.0;
         self.touch = None;
-        if s == Screen::Main && tab == 1 { self.checks = androbios::checks(&self.gpu); }
+        if s == Screen::Page { self.checks = androbios::checks(&self.gpu); }
     }
     fn open(&mut self, s: Sheet) { self.sheet = s; self.up.target = 1.0; }
-    fn ask(&mut self, c: Confirm) { self.confirm = Some(c); self.asked = c; self.dlg_scale.snap(1.2); self.dlg.set(1.0); self.dlg_scale.set(1.0); }
+    fn ask(&mut self, c: Confirm) { self.confirm = Some(c); self.asked = c; self.dlg.target = 1.0; }
     pub fn toast(&mut self, t: &str) { self.toast = Some((t.into(), 3.5)); }
+    fn choose(&mut self, i: usize) { self.chosen = i.min(self.oses.len()); self.row.target = self.chosen as f32; }
+
+    pub fn chosen(&self) -> usize { self.chosen }
+
+    /// The ROMs on the phone, looked at again, with the one named `dir` in front.
+    fn reload(&mut self, dir: Option<&str>) {
+        self.oses = system::installed();
+        let i = dir.and_then(|d| self.oses.iter().position(|o| o.dir == d)).unwrap_or(self.oses.len().saturating_sub(1));
+        self.choose(i);
+        self.load_covers();
+    }
+    pub fn load_covers(&self) { cover::load(&self.oses); }
+    /// Where the picture of the chosen ROM belongs.
+    pub fn cover_file(&self) -> Option<std::path::PathBuf> { self.oses.get(self.chosen).map(|o| o.path().join("cover.png")) }
+    pub fn rename(&mut self, name: &str) {
+        let Some(dir) = self.oses.get(self.chosen).map(|o| o.dir.clone()) else { return };
+        if let Err(e) = system::rename(&dir, name) { log::error!("name: {e}"); }
+        self.reload(Some(&dir));
+    }
 
     /// Back in front: from Android's settings, say.
     pub fn look_again(&mut self) { self.checks = androbios::checks(&self.gpu); }
@@ -105,18 +124,16 @@ impl Ui {
         if self.confirm.is_some() { self.act(Action::No); }
         else if self.up.target > 0.0 { self.act(Action::CloseSheet); }
         else if self.screen == Screen::Rom { if machine::state() == State::On { input::key(158, true); input::key(158, false); } else { self.act(Action::Hide); } }
-        else if self.screen == Screen::Log { self.act(Action::Back); }
-        else if self.tab != 0 { self.act(Action::Tab(0)); }
+        else if self.screen != Screen::Home { self.act(Action::Back); }
         else { return false; }
         true
     }
 
     /// A ROM came back from the file picker.
     pub fn open_rom(&mut self, file: std::fs::File, name: &str) {
-        match system::check(&file) {
-            Ok(r) => { system::import(file, r, name); self.go(Screen::Main, 0); }
-            Err(e) => { system::set(Phase::Failed(e)); self.go(Screen::Main, 0); }
-        }
+        match system::check(&file) { Ok(r) => system::import(file, r, name), Err(e) => system::set(Phase::Failed(e)) }
+        self.go(Screen::Home);
+        self.choose(usize::MAX);
     }
     pub fn open_apk(&mut self, file: std::fs::File, name: &str) { self.open(Sheet::Apk); apk::install(file, name.into()); }
 
@@ -129,17 +146,17 @@ impl Ui {
             if on && now.1 == machine::HOME && self.seen.1 != machine::HOME && self.sheet == Sheet::Boot { self.up.target = 0.0; }
             // It ended by itself: the sheet says why.
             if self.seen.0 && !on && self.screen == Screen::Rom { self.open(Sheet::Boot); }
-            if self.seen.2 && !now.2 { self.oses = system::installed(); self.chosen = self.oses.len().saturating_sub(1); }
+            // A new ROM gets its name and its picture first.
+            if self.seen.2 && !now.2 { if let Phase::Imported(id) = system::phase() { self.reload(Some(&id)); if self.screen == Screen::Home { self.open(Sheet::Edit); } } }
             self.seen = now;
         }
-        let mut moving = self.press.step(dt) | self.trans.step(dt) | self.lens.step(dt) | self.lift.step(dt) | self.compact.step(dt) | self.up.step(dt) | self.dlg.step(dt) | self.dlg_scale.step(dt);
+        let mut moving = self.press.step(dt) | self.trans.step(dt) | self.up.step(dt) | self.dlg.step(dt);
+        if self.touch.as_ref().is_none_or(|t| t.drag != Drag::Across) { moving |= self.row.step(dt); }
         for s in &mut self.scroll { moving |= s.step(dt); }
         if let Some((_, t)) = &mut self.toast { *t -= dt; if *t <= 0.0 { self.toast = None; } moving = true; }
         // The logo and the bar of the start move until there is a picture.
         moving | (on && self.screen == Screen::Rom && !shown()) | (on && self.up.x > 0.0 && now.1 != machine::HOME)
     }
-
-    fn page(&self) -> usize { if self.screen == Screen::Log { LOG } else { self.tab } }
 
     /// `phase`: 0 down, 1 move, 2 up.
     pub fn touch(&mut self, id: u64, phase: u8, x: f32, y: f32) {
@@ -153,48 +170,51 @@ impl Ui {
             let at = |v: f32, max: u32| ((v * k) as i32).clamp(0, max as i32 - 1);
             return input::touch(id, phase, at(x - px, self.size.0), at(y - py, self.size.1));
         }
+        let p = self.screen as usize;
         match phase {
             0 => {
                 if self.touch.is_some() { return; }
-                match hit { Some(Action::Tab(_)) => self.lift.target = 1.0, Some(a) => { self.pressed = a; self.press.target = 1.0; } None => {} }
-                self.compact_drag = self.compact.target;
-                let p = self.page();
+                if let Some(a) = hit { self.pressed = a; self.press.target = 1.0; }
                 self.scroll[p].vel = 0.0;
-                let sheet = self.up.target > 0.0 && self.confirm.is_none();
-                self.touch = Some(Touch { id, x0: x, y0: y, y, drag: false, hit, sheet });
+                self.touch = Some(Touch { id, x0: x, y0: y, x, y, drag: Drag::No, hit, sheet: self.up.target > 0.0 && self.confirm.is_none() });
             }
             1 => {
-                let (p, h, tab_w, w) = (self.page(), self.sheet_h(), self.bar_full() / 3.0, self.w);
+                let (h, step, cards) = (self.sheet_h(), self.card_size().0 + 14.0, self.screen == Screen::Home && !covered);
                 let Some(t) = self.touch.as_mut().filter(|t| t.id == id) else { return };
-                let tabs = matches!(t.hit, Some(Action::Tab(_)));
-                if !t.drag && ((y - t.y0).abs() > 8.0 || (x - t.x0).abs() > 8.0) { t.drag = true; if !tabs { t.hit = None; self.press.target = 0.0; } }
-                // Across the tab bar the lens follows the finger.
-                if tabs { self.lens.spec(0.85, 0.2); self.lens.target = ((x - (w - tab_w * 3.0) / 2.0) / tab_w - 0.5).clamp(0.0, 2.0); return; }
-                let dy = y - t.y;
-                t.y = y;
-                if !t.drag { return; }
-                if t.sheet { self.up.x = (self.up.x - dy / h).clamp(0.0, 1.0); self.up.target = self.up.x.max(0.01); self.up.v = 0.0; return; }
-                let s = &mut self.scroll[p];
-                s.dragging = true;
-                s.y -= if s.y < 0.0 || s.y > s.max.max(0.0) { dy * 0.45 } else { dy };
-                s.vel = -dy * 60.0;
-                // Scrolling down makes the tab bar small; it comes back at the top.
-                if s.y <= 0.0 { self.compact_drag = 0.0; } else if dy < 0.0 && s.max > 96.0 { self.compact_drag = (self.compact_drag - dy / 64.0).min(1.0); }
-                self.compact.target = self.compact_drag;
+                if t.drag == Drag::No && ((y - t.y0).abs() > 8.0 || (x - t.x0).abs() > 8.0) {
+                    t.drag = if cards && (x - t.x0).abs() > (y - t.y0).abs() { Drag::Across } else { Drag::Down };
+                    t.hit = None;
+                    self.press.target = 0.0;
+                }
+                let (dx, dy) = (x - t.x, y - t.y);
+                (t.x, t.y) = (x, y);
+                match t.drag {
+                    Drag::No => {}
+                    Drag::Across => {
+                        let end = self.oses.len() as f32;
+                        let k = if self.row.x < 0.0 || self.row.x > end { 0.4 } else { 1.0 };
+                        self.row.x -= dx / step * k;
+                        self.row.v = -dx / step * 60.0;
+                    }
+                    Drag::Down if t.sheet => { self.up.x = (self.up.x - dy / h).clamp(0.0, 1.0); self.up.target = self.up.x.max(0.01); self.up.v = 0.0; }
+                    Drag::Down => {
+                        let s = &mut self.scroll[p];
+                        s.dragging = true;
+                        s.y -= if s.y < 0.0 || s.y > s.max.max(0.0) { dy * 0.45 } else { dy };
+                        s.vel = -dy * 60.0;
+                    }
+                }
             }
             _ => {
                 if !ours { return; }
                 let t = self.touch.take().unwrap();
-                let p = self.page();
                 self.press.target = 0.0;
-                self.lift.target = 0.0;
-                self.lens.spec(0.85, 0.4);
                 self.scroll[p].dragging = false;
-                self.compact.target = (self.compact_drag >= 1.0) as u8 as f32;
-                if t.sheet && t.drag { self.up.target = if self.up.x < 0.72 { 0.0 } else { 1.0 }; return; }
-                match t.hit {
-                    Some(Action::Tab(n)) => self.act(Action::Tab(if t.drag { self.lens.target.round() as usize } else { n })),
-                    Some(a) if !t.drag => self.act(a),
+                match t.drag {
+                    // One card further at most, in the direction of the finger.
+                    Drag::Across => { let to = (self.row.x + (self.row.v * 0.12).clamp(-0.6, 0.6)).round().clamp(self.row.target - 1.0, self.row.target + 1.0); self.choose(to.max(0.0) as usize); }
+                    Drag::Down if t.sheet => self.up.target = if self.up.x < 0.72 { 0.0 } else { 1.0 },
+                    Drag::No => if let Some(a) = t.hit { self.act(a); },
                     _ => {}
                 }
             }
@@ -216,20 +236,34 @@ impl Ui {
     }
 
     /// A mouse wheel, `dy` in dp.
-    pub fn wheel(&mut self, dy: f32) { let p = self.page(); self.scroll[p].y += dy; self.scroll[p].vel = 0.0; }
+    pub fn wheel(&mut self, dy: f32) {
+        if self.screen == Screen::Home { return self.choose((self.chosen as f32 + dy.signum()).max(0.0) as usize); }
+        let s = &mut self.scroll[self.screen as usize];
+        s.y += dy;
+        s.vel = 0.0;
+    }
 
     pub fn act(&mut self, a: Action) {
         match a {
             Action::None => {}
-            Action::Tab(n) => { self.lens.target = n as f32; self.go(Screen::Main, n); }
-            Action::ExpandBar => self.compact.target = 0.0,
             Action::Pick => {
                 #[cfg(target_os = "android")]
                 crate::android::pick("rom");
             }
             Action::Cancel => system::cancel(),
-            Action::Choose(i) => self.chosen = i,
-            Action::Remove => self.ask(Confirm::Remove),
+            Action::Open(i) => { let there = i == self.chosen; self.choose(i); if there && i < self.oses.len() { self.go(Screen::Page); } }
+            Action::Edit(i) => { self.choose(i); self.open(Sheet::Edit); }
+            Action::Name => {
+                #[cfg(target_os = "android")]
+                if let Some(o) = self.oses.get(self.chosen) { crate::android::ask_name(tr!("Name of the ROM"), &o.name); }
+            }
+            Action::Picture => {
+                #[cfg(target_os = "android")]
+                crate::android::pick("cover");
+            }
+            Action::NoPicture => if let Some(p) = self.cover_file() { let _ = std::fs::remove_file(p); self.load_covers(); },
+            Action::Remove => { self.up.target = 0.0; self.ask(Confirm::Remove); }
+            Action::Play(i) => { self.choose(i); self.act(Action::Start); }
             Action::Start => {
                 let Some(os) = self.oses.get(self.chosen) else { return };
                 system::STATE.lock().unwrap().1 = os.name.clone();
@@ -238,12 +272,12 @@ impl Ui {
                 self.size = (720, (720.0 * long / 8.0) as u32 * 8);
                 self.time = 0.0;
                 match machine::start(&os.path(), &os.name, self.size, 320) {
-                    Ok(()) => { self.go(Screen::Rom, 0); self.open(Sheet::Boot); }
+                    Ok(()) => { self.running = os.dir.clone(); self.go(Screen::Rom); self.open(Sheet::Boot); }
                     Err(e) => self.toast(i18n::translated(&e)),
                 }
             }
-            Action::Resume => self.go(Screen::Rom, 0),
-            Action::Hide => { self.up.target = 0.0; self.go(Screen::Main, 0); }
+            Action::Resume => self.go(Screen::Rom),
+            Action::Hide => { self.up.target = 0.0; self.go(Screen::Home); }
             Action::Stop => self.ask(Confirm::Stop),
             Action::Sheet(s) => self.open(s),
             Action::CloseSheet => self.up.target = 0.0,
@@ -251,7 +285,7 @@ impl Ui {
                 #[cfg(target_os = "android")]
                 crate::android::pick("apk");
             }
-            Action::Recheck => { self.checks = androbios::checks(&self.gpu); self.toast(tr!("Checked again")); }
+            Action::Settings => self.go(Screen::Settings),
             Action::Developer => {
                 #[cfg(target_os = "android")]
                 crate::android::developer_options();
@@ -263,21 +297,21 @@ impl Ui {
             Action::Next(i) => { let (name, all) = CHOICES[i]; settings::next(name, all); self.next_start(); }
             Action::Gpu(on) => { settings::set("gpu", if on { "" } else { "off" }); self.next_start(); }
             Action::Clock(on) => { settings::set("clock", if on { "full" } else { "" }); if on { crate::root::check(); } }
-            Action::Language(i) => i18n::choose(i),
-            Action::Log => { self.log = crate::logs::collect(&self.gpu); self.scroll[LOG] = Scroll::default(); self.go(Screen::Log, self.tab); }
-            Action::Back => self.go(Screen::Main, self.tab),
+            Action::Language => i18n::choose((i18n::chosen() + 1) % (i18n::LANGS.len() + 1)),
+            Action::Log => { self.log = crate::logs::collect(&self.gpu); self.up.target = 0.0; self.go(Screen::Log); }
+            Action::Back => self.go(if self.screen == Screen::Log { Screen::Settings } else { Screen::Home }),
             Action::ShareLog => {
                 #[cfg(target_os = "android")]
                 crate::android::share_logs(&crate::logs::device(&self.gpu).join("\n"));
             }
-            Action::No => { self.confirm = None; self.dlg.set(0.0); }
+            Action::No => { self.confirm = None; self.dlg.target = 0.0; }
             Action::Yes => {
                 match self.confirm.take() {
                     Some(Confirm::Stop) => { machine::stop(); self.act(Action::Hide); }
-                    Some(Confirm::Remove) => if self.chosen < self.oses.len() { system::remove(&self.oses.remove(self.chosen).dir); self.chosen = self.oses.len().saturating_sub(1); },
+                    Some(Confirm::Remove) => if let Some(o) = self.oses.get(self.chosen) { system::remove(&o.dir); self.reload(None); self.go(Screen::Home); },
                     None => {}
                 }
-                self.dlg.set(0.0);
+                self.dlg.target = 0.0;
             }
         }
     }
@@ -288,274 +322,315 @@ impl Ui {
     pub fn build(&mut self, d: &mut Draw) {
         self.hits.clear();
         d.alpha = self.trans.x.clamp(0.0, 1.0);
-        match (self.screen, self.tab) {
-            (Screen::Rom, _) => self.rom(d),
-            (Screen::Log, _) => self.log(d),
-            (_, 0) => self.home(d),
-            (_, 1) => self.device(d),
-            _ => self.settings(d),
+        match self.screen {
+            Screen::Home => self.home(d),
+            Screen::Page => self.page(d),
+            Screen::Settings => self.settings(d),
+            Screen::Log => self.log(d),
+            Screen::Rom => self.rom(d),
         }
         d.alpha = 1.0;
-        d.top_alpha = 1.0 - 0.7 * self.dlg.value().clamp(0.0, 1.0);
-        if self.screen == Screen::Main { self.tab_bar(d); }
         if self.up.x > 0.002 { self.sheet(d); }
+        if self.dlg.x > 0.005 || self.confirm.is_some() { self.dialog(d); }
         d.top_alpha = 1.0;
-        if self.dlg.value() > 0.005 || self.confirm.is_some() { self.dialog(d); }
         if let Some((t, left)) = self.toast.clone() {
-            let a = (left / 0.25).min(1.0);
-            let lines = d.wrap(14.0, FontW::Bold, &t, self.w - 84.0);
-            let w = lines.iter().map(|l| d.measure(14.0, FontW::Bold, l)).fold(0.0, f32::max) + 36.0;
-            let h = 22.0 + 20.0 * lines.len() as f32;
-            let y = self.h - self.bottom - 90.0 - h;
-            d.glass_top((self.w - w) / 2.0, y, w, h, 21.0, GlassStyle::tinted(0x1C1C1E, 0.6 * a));
-            for (i, l) in lines.iter().enumerate() { d.text_center(Layer::Top, self.w / 2.0, y + 12.0 + 20.0 * i as f32, 14.0, FontW::Bold, rgba(INK, a), l); }
+            let th = theme();
+            d.top_alpha = (left / 0.25).min(1.0);
+            let lines = d.wrap(14.0, FontW::Medium, &t, self.w - 96.0);
+            let w = lines.iter().map(|l| d.measure(14.0, FontW::Medium, l)).fold(0.0, f32::max) + 44.0;
+            let h = 24.0 + 20.0 * lines.len() as f32;
+            let (x, y) = ((self.w - w) / 2.0, self.h - self.bottom - 100.0 - h);
+            d.shadow(Layer::Top, x, y + 3.0, w, h, 22.0, 10.0, rgba(0x000000, 0.25));
+            d.rect(Layer::Top, x, y, w, h, 22.0, rgba(if th.bg == 0 { 0x3A3A3D } else { 0xFFFFFF }, 1.0));
+            for (i, l) in lines.iter().enumerate() { d.text_center(Layer::Top, self.w / 2.0, y + 13.0 + 20.0 * i as f32, 14.0, FontW::Medium, rgba(th.ink, 1.0), l); }
+            d.top_alpha = 1.0;
         }
     }
 
     fn hit(&mut self, x: f32, y: f32, w: f32, h: f32, a: Action) { if a != Action::None { self.hits.push(Hit { x, y, w, h, a }); } }
-    fn down(&self, a: Action) -> f32 { if self.pressed == a { self.press.x.max(0.0) } else { 0.0 } }
+    fn down(&self, a: Action) -> f32 { if self.pressed == a && a != Action::None { self.press.x.clamp(0.0, 1.0) } else { 0.0 } }
     /// The column that the pages use: all of a phone's width, the middle of a wider screen.
-    fn column(&self) -> (f32, f32) { let w = (self.w - 32.0).min(520.0); ((self.w - w) / 2.0, w) }
-    fn card(&self, d: &mut Draw, x: f32, y: f32, w: f32, h: f32) { d.rect(Layer::Under, x, y, w, h, 26.0, rgba(0x1C1C1E, 1.0)); }
+    fn column(&self) -> (f32, f32) { let w = (self.w - 20.0).min(560.0); ((self.w - w) / 2.0, w) }
+    fn card(&self, d: &mut Draw, x: f32, y: f32, w: f32, h: f32) { d.rect(Layer::Scene, x, y, w, h, 26.0, rgba(theme().card, 1.0)); }
+    /// Whether this ROM runs now.
+    fn runs(&self, i: usize) -> bool { machine::state() == State::On && self.oses.get(i).is_some_and(|o| o.dir == self.running) }
 
-    /// A round button in a card, `h` high. Pressed it grows, like iOS 27's.
+    /// A filled button. One UI's shrinks a little under the finger.
     #[allow(clippy::too_many_arguments)]
-    fn button(&mut self, d: &mut Draw, x: f32, y: f32, w: f32, h: f32, label: &str, icon: &'static str, fill: u32, c: u32, a: Action) {
+    fn button(&mut self, d: &mut Draw, l: Layer, x: f32, y: f32, w: f32, h: f32, label: &str, icon: &'static str, fill: u32, c: u32, a: Action) {
         self.hit(x, y, w, h, a);
-        let p = self.down(a);
-        let k = press_scale(w, h, p);
-        pill(d, x - w * (k - 1.0) / 2.0, y - h * (k - 1.0) / 2.0, w * k, h * k, h * k / 2.0, fill, p);
+        let (p, off) = (self.down(a), a == Action::None);
+        let k = 1.0 - 0.035 * p;
+        d.rect(l, x + w * (1.0 - k) / 2.0, y + h * (1.0 - k) / 2.0, w * k, h * k, h * k / 2.0, mix(rgba(fill, if off { 0.45 } else { 1.0 }), rgba(0x000000, 1.0), 0.15 * p));
         let px = if h > 48.0 { 17.0 } else { 15.0 };
-        d.labelled(x + w / 2.0, y + (h - px - 3.0) / 2.0, w, px, icon, px + 3.0, rgba(c, if a == Action::None { 0.45 } else { 1.0 }), label);
+        let c = rgba(c, if off { 0.55 } else { 1.0 });
+        if icon.is_empty() { d.fit_center(l, x + w / 2.0, y + (h - px - 4.0) / 2.0, px, FontW::Bold, c, label, w - 28.0); }
+        else { d.labelled(l, x + w / 2.0, y + (h - px - 3.0) / 2.0, w, px, icon, px + 3.0, c, label); }
     }
 
-    fn title(&mut self, d: &mut Draw, y: f32, t: &str, sub: &str) -> f32 {
+    /// An icon alone, in a round field that a finger lights up.
+    #[allow(clippy::too_many_arguments)]
+    fn round(&mut self, d: &mut Draw, x: f32, y: f32, size: f32, icon: &'static str, back: [f32; 4], c: u32, a: Action) {
+        d.rect(Layer::Scene, x, y, size, size, size / 2.0, back);
+        let p = self.down(a);
+        if p > 0.01 { d.rect(Layer::Scene, x, y, size, size, size / 2.0, rgba(0x808080, 0.3 * p)); }
+        let i = size * 0.5;
+        d.icon(Layer::Scene, icon, x + (size - i) / 2.0, y + (size - i) / 2.0, i, rgba(c, 1.0));
+        self.hit(x - 2.0, y - 2.0, size + 4.0, size + 4.0, a);
+    }
+
+    /// The bar of a page: back, and its title. Drawn last, it stays while the page scrolls under it.
+    fn title(&mut self, d: &mut Draw, t: &str) {
         let (x, w) = self.column();
-        let y = y + d.para(Layer::Scene, x + 8.0, y, 32.0, FontW::Black, rgba(INK, 1.0), t, w - 16.0) + 2.0;
-        y + d.para(Layer::Scene, x + 8.0, y, 15.0, FontW::Medium, rgba(MUTED, 1.0), sub, w - 16.0) + 18.0
+        let th = theme();
+        d.rect(Layer::Scene, 0.0, 0.0, self.w, self.top + 60.0, 0.0, rgba(th.bg, 1.0));
+        d.grad(Layer::Scene, 0.0, self.top + 60.0, self.w, 14.0, 0.0, rgba(th.bg, 1.0), rgba(th.bg, 0.0));
+        self.round(d, x + 6.0, self.top + 9.0, 42.0, "chevron-left", rgba(th.bg, 0.0), th.ink, Action::Back);
+        d.fit(Layer::Scene, x + 56.0, self.top + 17.0, 22.0, FontW::Bold, rgba(th.ink, 1.0), t, w - 72.0);
+    }
+    fn begin(&self) -> f32 { self.top + 70.0 - self.scroll[self.screen as usize].y }
+
+    /// `y`: where the page ends; `foot`: what is pinned over its lower end.
+    fn end(&mut self, y: f32, foot: f32) { let s = &mut self.scroll[self.screen as usize]; s.max = (y + s.y - (self.h - self.bottom - foot)).max(0.0); }
+
+    fn bar(&self, d: &mut Draw, l: Layer, x: f32, y: f32, w: f32, k: f32) {
+        d.rect(l, x, y, w, 6.0, 3.0, rgba(theme().track, 0.5));
+        d.rect(l, x, y, (w * k).max(6.0), 6.0, 3.0, rgba(theme().green, 1.0));
     }
 
-    /// `y`: where the page ends; it scrolls clear of the tab bar.
-    fn end(&mut self, y: f32) { let (p, v) = (self.page(), self.h - self.bottom - 110.0); self.scroll[p].max = (y + self.scroll[p].y - v).max(0.0); }
-
-    fn bar(&self, d: &mut Draw, l: Layer, x: f32, y: f32, w: f32, k: f32, c: u32) {
-        d.rect(l, x, y, w, 6.0, 3.0, rgba(0xFFFFFF, 0.12));
-        d.rect(l, x, y, (w * k).max(6.0), 6.0, 3.0, rgba(c, 1.0));
+    /// A card of Home, as high as there is room for.
+    fn card_size(&self) -> (f32, f32) {
+        let h = (self.h - self.top - self.bottom - 76.0 - 52.0).max(260.0);
+        let w = (self.w * 0.76).min(400.0).min(h * 0.72);
+        (w, h.min(w * 1.95))
     }
 
     fn home(&mut self, d: &mut Draw) {
-        let (x, w) = self.column();
-        let mut y = self.top + 14.0 - self.scroll[0].y;
-        d.logo(Layer::Scene, x + 8.0, y + 4.0, 34.0);
-        d.text(Layer::Scene, x + 52.0, y + 4.0, 30.0, FontW::Black, rgba(INK, 1.0), "AndroGsi");
-        y += 58.0;
-        let on = machine::state() == State::On;
-        let os = self.oses.get(self.chosen).map(|o| (o.name.clone(), o.about("ro.build.display.id").or(o.about("file")).unwrap_or_default().to_string(), gb(o.size)));
-        let h = 248.0;
-        self.card(d, x, y, w, h);
-        let px = x + 20.0;
-        // A small phone that shows what will run.
-        d.rect(Layer::Over, px, y + 20.0, 72.0, 140.0, 16.0, rgba(0x000000, 0.45));
-        d.ring(Layer::Over, px, y + 20.0, 72.0, 140.0, 16.0, 1.5, rgba(0xFFFFFF, 0.35));
-        d.rect(Layer::Over, px + 33.0, y + 27.0, 6.0, 6.0, 3.0, rgba(0xFFFFFF, 0.25));
-        for i in 0..8 { d.rect(Layer::Over, px + 9.0 + (i % 4) as f32 * 14.5, y + 96.0 + (i / 4) as f32 * 15.0, 10.0, 10.0, 5.0, rgba(if i % 3 == 0 { GREEN } else { INK }, if i % 3 == 0 { 0.9 } else { 0.35 })); }
-        d.rect(Layer::Over, px + 9.0, y + 134.0, 54.0, 12.0, 6.0, rgba(INK, 0.22));
-        let (tx, tw) = (px + 92.0, w - 132.0);
-        d.fit(Layer::Over, tx, y + 24.0, 24.0, FontW::Black, rgba(INK, 1.0), os.as_ref().map_or(tr!("No ROM yet"), |o| &o.0), tw);
-        d.fit(Layer::Over, tx, y + 56.0, 14.0, FontW::Medium, rgba(MUTED, 1.0), &os.as_ref().map_or_else(|| tr!("Import a GSI").to_string(), |o| format!("{} · {}", o.1, o.2)), tw);
-        let lines = [if os.is_some() { (GREEN, tr!("ROM ready")) } else { (AMBER, tr!("Waits for a ROM")) },
-            if on && machine::stage() == machine::HOME { (GREEN, tr!("Running")) } else if on { (AMBER, tr!("Starting")) } else { (MUTED, tr!("Off")) }];
-        for (i, (c, t)) in lines.into_iter().enumerate() {
-            let ly = y + 86.0 + 24.0 * i as f32;
-            d.rect(Layer::Over, tx, ly, 8.0, 8.0, 4.0, rgba(c, 1.0));
-            d.fit(Layer::Over, tx + 14.0, ly - 5.0, 14.0, FontW::Bold, rgba(c, 1.0), t, tw - 14.0);
+        let th = theme();
+        d.logo(Layer::Scene, 24.0, self.top + 19.0, 36.0);
+        let x = 72.0 + d.text(Layer::Scene, 72.0, self.top + 21.0, 25.0, FontW::Bold, rgba(th.ink, 1.0), "Andro");
+        d.text(Layer::Scene, x, self.top + 21.0, 25.0, FontW::Bold, rgba(th.green, 1.0), "Gsi");
+        self.round(d, self.w - 62.0, self.top + 15.0, 44.0, "settings", rgba(th.bg, 0.0), th.ink, Action::Settings);
+        let (w, h) = self.card_size();
+        let room = self.h - self.top - self.bottom - 76.0 - 44.0;
+        let y = self.top + 76.0 + (room - h) / 2.0;
+        let n = self.oses.len();
+        for i in 0..=n {
+            let off = i as f32 - self.row.x;
+            let near = off.abs().min(1.0);
+            // Those beside the middle one stand back a little.
+            let k = 1.0 - 0.07 * near;
+            let cx = self.w / 2.0 + off * (w + 14.0) - off.signum() * near * w * 0.03;
+            let (cw, ch) = (w * k, h * k);
+            let (x, y) = (cx - cw / 2.0, y + (h - ch) / 2.0);
+            if x > self.w || x + cw < 0.0 { continue; }
+            if i < n { self.rom_card(d, i, x, y, cw, ch, 1.0 - 0.35 * near); } else { self.import_card(d, i, x, y, cw, ch); }
         }
-        let (by, bw) = (y + 176.0, (w - 52.0) / 2.0);
-        if on {
-            self.button(d, x + 20.0, by, bw, 52.0, tr!("Open"), "smartphone", 0x2C2C2E, INK, Action::Resume);
-            self.button(d, x + 32.0 + bw, by, bw, 52.0, tr!("Stop"), "power", 0x2C2C2E, RED, Action::Stop);
-        } else {
-            let a = if os.is_some() && !system::busy() { Action::Start } else { Action::None };
-            self.button(d, x + 20.0, by, w - 40.0, 52.0, tr!("Start"), "play", 0x2C2C2E, INK, a);
+        // Where in the row this is.
+        for i in 0..=n {
+            let k = 1.0 - (i as f32 - self.row.x).abs().min(1.0);
+            let dw = 7.0 + 13.0 * k;
+            let x = self.w / 2.0 + (i as f32 - n as f32 / 2.0) * 15.0 - dw / 2.0;
+            d.rect(Layer::Scene, x + (self.row.x - i as f32).clamp(-1.0, 1.0) * -6.0, y + h + 20.0, dw, 7.0, 3.5, mix(rgba(th.track, 1.0), rgba(th.green, 1.0), k));
         }
-        y += h + 26.0;
-        d.text(Layer::Scene, x + 12.0, y, 13.0, FontW::Bold, rgba(MUTED, 1.0), "ROM");
-        y = self.import(d, y + 24.0, x, w);
-        // The other ROMs, each one tap from being the one that starts.
-        let chosen = self.chosen;
-        for i in (0..self.oses.len()).filter(|i| *i != chosen && !on) {
-            y += 12.0;
-            self.card(d, x, y, w, 68.0);
-            d.rect(Layer::Over, x + 16.0, y + 14.0, 40.0, 40.0, 12.0, rgba(0xFFFFFF, 0.10));
-            d.icon(Layer::Over, "layers", x + 26.0, y + 24.0, 20.0, rgba(GREEN, 1.0));
-            let o = &self.oses[i];
-            let (name, sub) = (o.name.clone(), format!("{} · {}", o.about("ro.build.display.id").unwrap_or_default(), gb(o.size)));
-            d.fit(Layer::Over, x + 70.0, y + 14.0, 16.0, FontW::Bold, rgba(INK, 1.0), &name, w - 110.0);
-            d.fit(Layer::Over, x + 70.0, y + 37.0, 12.5, FontW::Medium, rgba(MUTED, 1.0), &sub, w - 110.0);
-            d.icon(Layer::Over, "chevron-right", x + w - 34.0, y + 25.0, 18.0, rgba(MUTED, 0.8));
-            self.hit(x, y, w, 68.0, Action::Choose(i));
-            y += 68.0;
-        }
-        self.end(y + 26.0);
     }
 
-    /// The card that imports a ROM: each number in it is a count of bytes that were read and written. Returns its bottom.
-    fn import(&mut self, d: &mut Draw, y: f32, x: f32, w: f32) -> f32 {
-        let half = (w - 48.0) / 2.0;
+    #[allow(clippy::too_many_arguments)]
+    fn rom_card(&mut self, d: &mut Draw, i: usize, x: f32, y: f32, w: f32, h: f32, light: f32) {
+        let (name, sub) = { let o = &self.oses[i]; (o.name.clone(), [o.version(), &gb(o.size)].iter().filter(|t| !t.is_empty()).map(|t| if t.len() < 4 { format!("Android {t}") } else { t.to_string() }).collect::<Vec<_>>().join(" · ")) };
+        let run = self.runs(i);
+        let p = self.down(Action::Open(i));
+        self.hit(x, y, w, h, Action::Open(i));
+        d.cover(Layer::Scene, i, x, y, w, h, 28.0, light * (1.0 - 0.12 * p));
+        // The words stand on a shade, whatever the picture is.
+        d.shade(Layer::Scene, x, y, w, h, 28.0, 1.0 - 190.0 / h, 0.75);
+        d.ring(Layer::Scene, x, y, w, h, 28.0, 1.0, rgba(WHITE, 0.16));
+        let state = if run && machine::stage() == machine::HOME { tr!("Running") } else if run { tr!("Starting") } else { tr!("Ready") };
+        let cw = d.measure(14.0, FontW::Bold, state) + 44.0;
+        d.rect(Layer::Scene, x + 14.0, y + 14.0, cw, 36.0, 18.0, rgba(0x101012, 0.62));
+        d.rect(Layer::Scene, x + 28.0, y + 28.0, 8.0, 8.0, 4.0, rgba(if run { GREEN } else { WHITE }, 1.0));
+        d.text(Layer::Scene, x + 44.0, y + 23.0, 14.0, FontW::Bold, rgba(WHITE, 1.0), state);
+        self.round(d, x + w - 50.0, y + 14.0, 36.0, "ellipsis-vertical", rgba(0x101012, 0.62), WHITE, Action::Edit(i));
+        let tw = w - 40.0 - 68.0;
+        let lines = d.wrap(25.0, FontW::Bold, &name, tw);
+        let two = lines.len() > 1;
+        for (j, l) in lines.iter().take(2).enumerate() { d.fit(Layer::Scene, x + 20.0, y + h - if two { 102.0 } else { 74.0 } + 29.0 * j as f32, 25.0, FontW::Bold, rgba(WHITE, 1.0), l, tw); }
+        d.fit(Layer::Scene, x + 20.0, y + h - 39.0, 14.0, FontW::Medium, rgba(WHITE, 0.86), &sub, tw);
+        let a = if run { Action::Resume } else if machine::state() == State::On || system::busy() { Action::None } else { Action::Play(i) };
+        if a != Action::None { self.round(d, x + w - 72.0, y + h - 72.0, 54.0, if run { "smartphone" } else { "play" }, rgba(theme().button, 1.0), WHITE, a); }
+    }
+
+    /// The last card: it brings a ROM in, and each number on it is a count of bytes that were read and written.
+    fn import_card(&mut self, d: &mut Draw, i: usize, x: f32, y: f32, w: f32, h: f32) {
+        let th = theme();
         let phase = system::phase();
+        d.rect(Layer::Scene, x, y, w, h, 28.0, rgba(th.card, 1.0));
+        let (tx, tw, cx) = (x + 24.0, w - 48.0, x + w / 2.0);
         if let Phase::Unpacking { done, total } | Phase::Verifying { done, total } = phase {
-            self.card(d, x, y, w, 158.0);
-            d.fit(Layer::Over, x + 18.0, y + 18.0, 16.0, FontW::Bold, rgba(INK, 1.0), &system::name(), w - 90.0);
+            self.hit(x, y, w, h, Action::Open(i));
             let k = done as f32 / total.max(1) as f32;
-            let pct = format!("{:.0}%", (k * 100.0).floor());
-            let pw = d.measure(16.0, FontW::Bold, &pct);
-            d.text(Layer::Over, x + w - 18.0 - pw, y + 18.0, 16.0, FontW::Bold, rgba(GREEN, 1.0), &pct);
-            self.bar(d, Layer::Over, x + 18.0, y + 48.0, w - 36.0, k, GREEN);
+            let my = y + h * 0.34;
+            d.text_center(Layer::Scene, cx, my, 58.0, FontW::Bold, rgba(th.green, 1.0), &format!("{:.0}%", (k * 100.0).floor()));
             let what = if matches!(phase, Phase::Verifying { .. }) { tr!("Checking") } else { tr!("Unpacking") };
-            d.fit(Layer::Over, x + 18.0, y + 64.0, 13.0, FontW::Medium, rgba(MUTED, 1.0), &format!("{what} · {} / {}", gb(done), gb(total)), w - 36.0);
-            self.button(d, x + 18.0, y + 98.0, w - 36.0, 42.0, tr!("Cancel"), "x", 0x2C2C2E, INK, Action::Cancel);
-            return y + 158.0;
+            d.text_center(Layer::Scene, cx, my + 74.0, 15.0, FontW::Bold, rgba(th.ink, 1.0), what);
+            self.bar(d, Layer::Scene, tx, my + 108.0, tw, k);
+            d.fit_center(Layer::Scene, cx, my + 126.0, 14.0, FontW::Medium, rgba(th.muted, 1.0), &format!("{} / {}", gb(done), gb(total)), tw);
+            d.fit_center(Layer::Scene, cx, y + 26.0, 14.0, FontW::Medium, rgba(th.muted, 1.0), &system::name(), tw);
+            return self.button(d, Layer::Scene, tx, y + h - 72.0, tw, 48.0, tr!("Cancel"), "", if th.bg == 0 { 0x2F2F32 } else { 0xE6E7EA }, th.ink, Action::Cancel);
         }
-        let (icon, c, t) = match &phase {
-            Phase::Failed(e) => ("circle-x", RED, i18n::translated(e).to_string()),
-            _ if self.oses.is_empty() => ("info", MUTED, tr!("A GSI for ARM64 as .zip, .img.xz or .img, Android 14 or newer. Your phone's own system stays as it is.").to_string()),
-            _ => ("circle-check", GREEN, tr!("Imported and checked.").to_string()),
-        };
-        let th = d.wrap(14.0, FontW::Medium, &t, w - 64.0).len() as f32 * 14.0 * 1.38;
-        let h = th + 98.0;
-        self.card(d, x, y, w, h);
-        d.icon(Layer::Over, icon, x + 18.0, y + 17.0, 20.0, rgba(c, 1.0));
-        d.para(Layer::Over, x + 46.0, y + 18.0, 14.0, FontW::Medium, rgba(INK, 0.95), &t, w - 64.0);
-        let by = y + th + 36.0;
-        let on = machine::state() == State::On;
-        if self.oses.is_empty() { self.button(d, x + 18.0, by, w - 36.0, 46.0, tr!("Import zip"), "file-up", GREEN, 0x06140C, Action::Pick); }
-        else {
-            self.button(d, x + 18.0, by, half, 46.0, tr!("Import zip"), "file-up", 0x2C2C2E, INK, Action::Pick);
-            self.button(d, x + 30.0 + half, by, half, 46.0, tr!("Delete"), "trash-2", 0x2C2C2E, INK, if on { Action::None } else { Action::Remove });
-        }
-        y + h
+        let failed = if let Phase::Failed(e) = &phase { Some(i18n::translated(e).to_string()) } else { None };
+        let (icon, c) = if failed.is_some() { ("circle-alert", th.red) } else { ("plus", th.green) };
+        self.hit(x, y, w, h, Action::Pick);
+        let my = y + h * 0.24;
+        d.rect(Layer::Scene, cx - 40.0, my, 80.0, 80.0, 40.0, rgba(c, 0.14));
+        d.icon(Layer::Scene, icon, cx - 19.0, my + 21.0, 38.0, rgba(c, 1.0));
+        d.fit_center(Layer::Scene, cx, my + 100.0, 23.0, FontW::Bold, rgba(th.ink, 1.0), if failed.is_some() { tr!("Not imported") } else { tr!("Import a ROM") }, tw);
+        let t = failed.unwrap_or_else(|| tr!("A GSI for ARM64 as .zip, .img.xz or .img, Android 14 or newer. Your phone's own system stays as it is.").to_string());
+        for (j, l) in d.wrap(14.0, FontW::Medium, &t, tw).iter().enumerate() { d.text_center(Layer::Scene, cx, my + 138.0 + 20.0 * j as f32, 14.0, FontW::Medium, rgba(th.muted, 1.0), l); }
+        self.button(d, Layer::Scene, tx, y + h - 76.0, tw, 52.0, tr!("Pick a file"), "file-up", th.button, WHITE, Action::Pick);
     }
 
-    fn device(&mut self, d: &mut Draw) {
+    /// One ROM: its picture, what this phone has for it, and what can be done with it.
+    fn page(&mut self, d: &mut Draw) {
+        let th = theme();
+        let Some((name, about)) = self.oses.get(self.chosen).map(|o| (o.name.clone(), [o.about("ro.build.display.id").or(o.about("file")).unwrap_or("").to_string(), gb(o.size)].join(" · "))) else { return self.go(Screen::Home) };
         let (x, w) = self.column();
-        let y = self.title(d, self.top + 14.0 - self.scroll[1].y, tr!("Device"), tr!("What a ROM needs, and what this phone has."));
-        let rows = self.checks.clone();
-        self.card(d, x, y, w, rows.len() as f32 * 60.0 + 8.0);
-        for (i, r) in rows.iter().enumerate() {
-            let ry = y + 4.0 + i as f32 * 60.0;
-            let icon = ["cpu", "memory-stick", "monitor-smartphone", "layers", "hard-drive"][i.min(4)];
-            d.rect(Layer::Over, x + 16.0, ry + 10.0, 40.0, 40.0, 12.0, rgba(0xFFFFFF, 0.10));
-            d.icon(Layer::Over, icon, x + 26.0, ry + 20.0, 20.0, rgba(INK, 0.92));
-            let vw = d.measure(14.0, FontW::Medium, &r.value).min(w * 0.45);
-            d.fit(Layer::Over, x + 70.0, ry + 20.0, 16.0, FontW::Bold, rgba(INK, 1.0), r.name, w - 130.0 - vw);
-            d.fit(Layer::Over, x + w - 50.0 - vw, ry + 21.0, 14.0, FontW::Medium, rgba(MUTED, 1.0), &r.value, vw + 0.5);
-            d.icon(Layer::Over, if r.ok { "circle-check" } else { "circle-alert" }, x + w - 38.0, ry + 19.0, 22.0, rgba(if r.ok { GREEN } else { AMBER }, 1.0));
-            if i + 1 < rows.len() { d.rect(Layer::Over, x + 70.0, ry + 59.5, w - 86.0, 1.0, 0.0, rgba(0xFFFFFF, 0.08)); }
+        let mut y = self.begin();
+        let h = (w * 0.79).min(self.h * 0.42);
+        d.cover(Layer::Scene, self.chosen, x, y, w, h, 28.0, 1.0);
+        d.ring(Layer::Scene, x, y, w, h, 28.0, 1.0, rgba(WHITE, 0.14));
+        self.hit(x, y, w, h, Action::Sheet(Sheet::Edit));
+        y += h + 12.0;
+        d.fit(Layer::Scene, x + 16.0, y, 13.5, FontW::Medium, rgba(th.muted, 1.0), &about, w - 32.0);
+        y += 28.0;
+        // The checks, two in a line; an odd last one takes all of it.
+        let checks = self.checks.clone();
+        let lines = checks.len().div_ceil(2) as f32;
+        self.card(d, x, y, w, lines * 84.0 + 12.0);
+        let half = (w - 28.0) / 2.0;
+        for (i, c) in checks.iter().enumerate() {
+            let last = i + 1 == checks.len() && i % 2 == 0;
+            let (tx, ty, tw) = (x + 10.0 + (i % 2) as f32 * (half + 8.0), y + 10.0 + (i / 2) as f32 * 84.0, if last { w - 20.0 } else { half });
+            d.rect(Layer::Scene, tx, ty, tw, 76.0, 18.0, rgba(if c.ok { th.tile_ok } else { th.tile_warn }, 1.0));
+            d.icon(Layer::Scene, ["cpu", "memory-stick", "monitor-smartphone", "layers", "hard-drive"][i.min(4)], tx + 14.0, ty + 27.0, 22.0, rgba(if c.ok { th.green } else { th.amber }, 1.0));
+            d.fit(Layer::Scene, tx + 48.0, ty + 18.0, 15.0, FontW::Bold, rgba(th.ink, 1.0), c.name, tw - 58.0);
+            d.fit(Layer::Scene, tx + 48.0, ty + 40.0, 13.0, FontW::Medium, rgba(if c.ok { th.muted } else { th.amber }, 1.0), &c.value, tw - 58.0);
         }
-        let mut y = y + rows.len() as f32 * 60.0 + 22.0;
+        y += lines * 84.0 + 24.0;
         for (on, t, a) in [
             (androbios::process_limit(), tr!("Android ends an app that runs more than 32 programs, and a ROM runs over a hundred. Tap here, turn on \"Disable child process restrictions\" and come back."), Action::Developer),
             (androbios::paused_behind(), tr!("Android can pause the ROM while you use another app. Tap here to let AndroGsi run in the background."), Action::Background),
         ] {
             if !on { continue; }
-            let h = d.wrap(14.0, FontW::Medium, t, w - 76.0).len() as f32 * 14.0 * 1.38 + 34.0;
-            self.card(d, x, y, w, h);
-            d.icon(Layer::Over, "triangle-alert", x + 20.0, y + 17.0, 22.0, rgba(AMBER, 1.0));
-            d.para(Layer::Over, x + 56.0, y + 17.0, 14.0, FontW::Medium, rgba(INK, 1.0), t, w - 76.0);
+            let h = d.wrap(14.0, FontW::Medium, t, w - 80.0).len() as f32 * 14.0 * 1.38 + 34.0;
+            d.rect(Layer::Scene, x, y, w, h, 26.0, rgba(th.tile_warn, 1.0));
+            d.icon(Layer::Scene, "triangle-alert", x + 20.0, y + 17.0, 22.0, rgba(th.amber, 1.0));
+            d.para(Layer::Scene, x + 58.0, y + 17.0, 14.0, FontW::Medium, rgba(th.ink, 1.0), t, w - 80.0);
             self.hit(x, y, w, h, a);
             y += h + 12.0;
         }
-        self.button(d, x, y, w, 42.0, tr!("Check again"), "refresh-cw", 0x2C2C2E, INK, Action::Recheck);
-        self.end(y + 60.0);
+        let run = self.runs(self.chosen);
+        let mut rows = vec![Row::Value("pencil", tr!("Name and picture"), String::new(), Action::Sheet(Sheet::Edit)), Row::Value("package-plus", if apk::kind() == "HAP" { "HAP" } else { tr!("Install an APK") }, String::new(), Action::Sheet(Sheet::Apk))];
+        if !run { rows.push(Row::Danger("trash-2", tr!("Delete this ROM"), Action::Remove)); }
+        y = self.group(d, x, y, w, "", &rows, "");
+        self.end(y + 8.0, 96.0);
+        // What the page is for, always in reach.
+        let (by, foot) = (self.h - self.bottom - 74.0, 104.0 + self.bottom);
+        d.grad(Layer::Scene, 0.0, self.h - foot, self.w, foot, 0.0, rgba(th.bg, 0.0), rgba(th.bg, 0.95));
+        let bw = (w - 60.0).min(340.0);
+        let bx = (self.w - bw) / 2.0;
+        if run {
+            self.button(d, Layer::Scene, bx, by, bw * 0.62 - 5.0, 56.0, tr!("Open"), "smartphone", th.button, WHITE, Action::Resume);
+            self.button(d, Layer::Scene, bx + bw * 0.62 + 5.0, by, bw * 0.38 - 5.0, 56.0, tr!("Stop"), "", if th.bg == 0 { 0x2F2F32 } else { 0xDFE0E4 }, th.red, Action::Stop);
+        } else {
+            let a = if machine::state() == State::On || system::busy() { Action::None } else { Action::Start };
+            self.button(d, Layer::Scene, bx, by, bw, 56.0, &format!("{} {name}", tr!("Start")), "", th.button, WHITE, a);
+        }
+        self.title(d, &name);
     }
 
     fn settings(&mut self, d: &mut Draw) {
         let (x, w) = self.column();
-        let mut y = self.title(d, self.top + 14.0 - self.scroll[2].y, tr!("Settings"), tr!("For the next start of the ROM."));
+        let y = self.begin();
         let ram = settings::number("ram").map_or(tr!("Auto").to_string(), |g| format!("{g} GB"));
         let cpus = settings::number("cpus").map_or(tr!("All").to_string(), |n| n.to_string());
         let gpu = settings::accelerated() && crate::virgl::offered();
         let full = crate::root::wanted();
-        y = self.group(d, x, y, w, "ROM", &[
+        let y = self.group(d, x, y, w, "ROM", &[
             Row::Value("memory-stick", tr!("RAM for the ROM"), ram, Action::Next(0)),
             Row::Value("cpu", tr!("CPU cores"), cpus, Action::Next(1)),
-            Row::Choice("monitor-smartphone", tr!("Graphics"), vec![("GPU".into(), gpu, if crate::virgl::offered() { Action::Gpu(true) } else { Action::None }), ("CPU".into(), !gpu, Action::Gpu(false))]),
-            Row::Choice("gauge", if full && crate::root::access() == crate::root::Access::No { tr!("Full CPU speed: no root") } else { tr!("Full CPU speed (root)") }, vec![(tr!("On").into(), full, Action::Clock(true)), (tr!("Off").into(), !full, Action::Clock(false))]),
-            Row::Value("package-plus", if apk::kind() == "HAP" { "HAP" } else { tr!("Install an APK") }, String::new(), Action::Sheet(Sheet::Apk)),
-            Row::Value("file-up", tr!("Import zip"), String::new(), if system::busy() { Action::None } else { Action::Pick }),
-        ]);
-        if !self.oses.is_empty() && machine::state() != State::On { y = self.group(d, x, y - 14.0, w, "", &[Row::Danger("trash-2", tr!("Delete this ROM"), Action::Remove)]); }
-        let now = i18n::chosen();
-        let mut all = vec![(tr!("Auto").to_string(), now == 0, Action::Language(0))];
-        all.extend(i18n::LANGS.iter().enumerate().map(|(i, l)| (l.tag.to_uppercase(), now == i + 1, Action::Language(i + 1))));
-        y = self.group(d, x, y, w, tr!("APP"), &[Row::Choice("languages", tr!("Language"), all), Row::Value("gauge", tr!("Watch the start"), String::new(), Action::Sheet(Sheet::Boot)), Row::Value("scroll-text", tr!("Share the log"), String::new(), Action::Log)]);
-        d.text_center(Layer::Scene, self.w / 2.0, y + 4.0, 12.5, FontW::Medium, rgba(MUTED, 0.85), &format!("AndroGsi {} · {} · GPL-3.0", crate::VERSION, crate::build()));
-        self.end(y + 30.0);
+            Row::Switch("monitor-smartphone", tr!("Draw with the phone's GPU"), gpu, if crate::virgl::offered() { Action::Gpu(!gpu) } else { Action::None }),
+        ], tr!("For the next start of the ROM."));
+        let y = self.group(d, x, y, w, tr!("Speed"), &[
+            Row::Switch("gauge", if full && crate::root::access() == crate::root::Access::No { tr!("Full CPU speed: no root") } else { tr!("Full CPU speed (root)") }, full, Action::Clock(!full)),
+        ], tr!("Keeps the CPU at its highest clock while a ROM runs. The phone gets warmer and the battery lasts shorter."));
+        let lang = i18n::name().to_string();
+        let y = self.group(d, x, y, w, tr!("App"), &[
+            Row::Value("languages", tr!("Language"), lang, Action::Language),
+            Row::Value("scroll-text", tr!("Share the log"), String::new(), Action::Log),
+        ], tr!("The log helps to find out why a ROM does not start."));
+        d.text_center(Layer::Scene, self.w / 2.0, y + 4.0, 13.0, FontW::Medium, rgba(theme().muted, 1.0), &format!("AndroGsi {} · {} · GPL-3.0", crate::VERSION, crate::build()));
+        self.end(y + 40.0, 0.0);
+        self.title(d, tr!("Settings"));
     }
 
-    fn group(&mut self, d: &mut Draw, x: f32, y: f32, w: f32, title: &str, rows: &[Row]) -> f32 {
-        d.text(Layer::Scene, x + 12.0, y, 13.0, FontW::Bold, rgba(MUTED, 1.0), title);
-        let y = y + if title.is_empty() { 0.0 } else { 22.0 };
-        let h = rows.len() as f32 * 52.0 + 4.0;
-        self.card(d, x, y, w, h);
+    /// A list in a card, with its title above and a word on it below.
+    #[allow(clippy::too_many_arguments)]
+    fn group(&mut self, d: &mut Draw, x: f32, mut y: f32, w: f32, title: &str, rows: &[Row], note: &str) -> f32 {
+        let th = theme();
+        if !title.is_empty() { d.text(Layer::Scene, x + 16.0, y, 14.0, FontW::Bold, rgba(th.muted, 1.0), title); y += 28.0; }
+        const H: f32 = 62.0;
+        self.card(d, x, y, w, rows.len() as f32 * H);
         for (i, r) in rows.iter().enumerate() {
-            let ry = y + 2.0 + 52.0 * i as f32;
-            match r {
-                Row::Value(..) | Row::Danger(..) => {
-                    let (icon, t, v, a, c) = match r { Row::Value(i, t, v, a) => (*i, *t, v.as_str(), *a, INK), Row::Danger(i, t, a) => (*i, *t, "", *a, RED), _ => unreachable!() };
-                    let p = self.down(a).clamp(0.0, 1.0);
-                    if p > 0.01 { d.rect(Layer::Over, x + 4.0, ry + 2.0, w - 8.0, 48.0, 20.0, rgba(0xFFFFFF, 0.08 * p)); }
-                    d.icon(Layer::Over, icon, x + 18.0, ry + 15.0, 20.0, rgba(c, 0.95));
-                    let vw = d.measure(15.0, FontW::Medium, v).min(w * 0.4);
-                    d.fit(Layer::Over, x + 52.0, ry + 15.0, 16.0, FontW::Medium, rgba(c, 1.0), t, w - 100.0 - vw);
-                    d.fit(Layer::Over, x + w - 38.0 - vw, ry + 16.0, 15.0, FontW::Medium, rgba(MUTED, 1.0), v, vw + 0.5);
-                    d.icon(Layer::Over, "chevron-right", x + w - 34.0, ry + 16.0, 18.0, rgba(MUTED, 0.8));
-                    self.hit(x, ry, w, 52.0, a);
-                }
-                Row::Choice(icon, t, sides) => {
-                    d.icon(Layer::Over, icon, x + 18.0, ry + 15.0, 20.0, rgba(INK, 0.95));
-                    let sw = if sides.len() > 2 { 144.0 } else { 128.0 };
-                    d.fit(Layer::Over, x + 52.0, ry + 15.0, 16.0, FontW::Medium, rgba(INK, 1.0), t, w - 80.0 - sw);
-                    let (sx, sy, one) = (x + w - 18.0 - sw, ry + 10.0, sw / sides.len() as f32);
-                    d.rect(Layer::Over, sx, sy, sw, 32.0, 9.0, rgba(0x767680, 0.24));
-                    for (j, (label, on, a)) in sides.iter().enumerate() {
-                        let px = sx + j as f32 * one;
-                        if *on { d.rect(Layer::Over, px + 2.0, sy + 2.0, one - 4.0, 28.0, 7.0, rgba(0x636366, 1.0)); }
-                        d.fit_center(Layer::Over, px + one / 2.0, sy + 7.0, 14.0, FontW::Bold, rgba(INK, if *on { 1.0 } else { 0.6 }), label, one - 6.0);
-                        self.hit(px, ry, one, 52.0, *a);
-                    }
-                }
+            let ry = y + H * i as f32;
+            let (icon, t, a, c) = match r { Row::Value(i, t, _, a) => (*i, *t, *a, th.ink), Row::Switch(i, t, _, a) => (*i, *t, *a, th.ink), Row::Danger(i, t, a) => (*i, *t, *a, th.red) };
+            let p = self.down(a);
+            if p > 0.01 { d.rect(Layer::Scene, x + 4.0, ry + 3.0, w - 8.0, H - 6.0, 22.0, rgba(0x808080, 0.18 * p)); }
+            d.icon(Layer::Scene, icon, x + 20.0, ry + 20.0, 22.0, rgba(if c == th.ink { th.icon } else { c }, 1.0));
+            let (tx, tw) = (x + 58.0, w - 58.0 - if matches!(r, Row::Switch(..)) { 78.0 } else { 20.0 });
+            let v = if let Row::Value(_, _, v, _) = r { v.as_str() } else { "" };
+            d.fit(Layer::Scene, tx, ry + if v.is_empty() { 20.0 } else { 11.0 }, 17.0, FontW::Medium, rgba(c, 1.0), t, tw);
+            if !v.is_empty() { d.fit(Layer::Scene, tx, ry + 34.0, 13.5, FontW::Medium, rgba(th.green, 1.0), v, tw); }
+            if let Row::Switch(_, _, on, _) = r {
+                let (sx, sy) = (x + w - 64.0, ry + 19.0);
+                d.rect(Layer::Scene, sx, sy, 44.0, 24.0, 12.0, rgba(if *on { th.button } else { th.track }, if a == Action::None { 0.5 } else { 1.0 }));
+                d.rect(Layer::Scene, sx + if *on { 22.0 } else { 2.0 }, sy + 2.0, 20.0, 20.0, 10.0, rgba(WHITE, 1.0));
             }
-            if i + 1 < rows.len() { d.rect(Layer::Over, x + 18.0, ry + 51.5, w - 36.0, 1.0, 0.0, rgba(0xFFFFFF, 0.08)); }
+            if i + 1 < rows.len() { d.rect(Layer::Scene, x + 58.0, ry + H - 0.5, w - 78.0, 1.0, 0.0, rgba(th.line, 1.0)); }
+            self.hit(x, ry, w, H, a);
         }
-        y + h + 24.0
+        y += rows.len() as f32 * H + 10.0;
+        if note.is_empty() { return y + 4.0; }
+        y + d.para(Layer::Scene, x + 16.0, y, 13.0, FontW::Medium, rgba(th.muted, 1.0), note, w - 32.0) + 26.0
     }
 
     /// What will be sent is seen first.
     fn log(&mut self, d: &mut Draw) {
         let (x, w) = self.column();
-        let y = self.top + 14.0 - self.scroll[LOG].y;
-        let c = rgba(GREEN, 1.0 - 0.5 * self.down(Action::Back).clamp(0.0, 1.0));
-        d.text(Layer::Scene, x + 8.0, y + 1.0, 17.0, FontW::Medium, c, tr!("Back"));
-        self.hit(x, y - 10.0, 120.0, 44.0, Action::Back);
-        let y = self.title(d, y + 34.0, tr!("Share the log"), tr!("One zip with these logs in full is sent. None of your files are in it."));
-        self.button(d, x, y, w, 46.0, tr!("Share"), "share-2", GREEN, 0x06140C, Action::ShareLog);
-        let cols = ((w - 16.0) / d.measure(8.5, FontW::Mono, "0")) as usize;
-        let mut ry = y + 62.0;
+        let th = theme();
+        let mut ry = self.begin();
+        ry += d.para(Layer::Scene, x + 16.0, ry, 14.0, FontW::Medium, rgba(th.muted, 1.0), tr!("One zip with these logs in full is sent. None of your files are in it."), w - 32.0) + 16.0;
+        let cols = ((w - 32.0) / d.measure(8.5, FontW::Mono, "0")) as usize;
         for l in &self.log {
             // Long lines go on in the next row; only rows that show are drawn.
             let c: Vec<char> = l.chars().collect();
             for part in c.chunks(cols.max(1)).chain(c.is_empty().then_some(&[][..])) {
-                if ry > -20.0 && ry < self.h { d.text(Layer::Scene, x + 8.0, ry, 8.5, FontW::Mono, rgba(if l.starts_with("==") { GREEN } else { 0xC8C8CC }, 1.0), &part.iter().collect::<String>()); }
+                if ry > -20.0 && ry < self.h { d.text(Layer::Scene, x + 16.0, ry, 8.5, FontW::Mono, rgba(if l.starts_with("==") { th.green } else { th.ink }, 1.0), &part.iter().collect::<String>()); }
                 ry += 13.0;
             }
         }
-        self.end(ry);
+        self.end(ry, 96.0);
+        let foot = 104.0 + self.bottom;
+        d.grad(Layer::Scene, 0.0, self.h - foot, self.w, foot, 0.0, rgba(th.bg, 0.0), rgba(th.bg, 0.95));
+        let bw = (w - 60.0).min(340.0);
+        self.button(d, Layer::Scene, (self.w - bw) / 2.0, self.h - self.bottom - 74.0, bw, 56.0, tr!("Share"), "share-2", th.button, WHITE, Action::ShareLog);
+        self.title(d, tr!("Share the log"));
     }
 
     /// The ROM's own screen on all of the phone; before its first picture, the logo, breathing.
     fn rom(&mut self, d: &mut Draw) {
         let on = machine::state() == State::On;
+        d.f.clear = rgba(0x000000, 1.0);
         if on && shown() { d.screen(self.picture()); }
         else {
             let size = (self.w * 0.34).min(150.0);
@@ -565,208 +640,185 @@ impl Ui {
         }
         // The way to the sheet. It keeps to the edge, out of the way of the ROM's own buttons.
         if self.up.target > 0.0 { return; }
-        let (w, h) = (26.0, 72.0);
-        let (x, y) = (self.w - w + 8.0, self.h * 0.30);
-        d.glass_top(x, y, w, h, 13.0, GlassStyle::tinted(0x2C2C2E, 0.35));
-        d.rect(Layer::Top, x + 7.0, y + 22.0, 3.5, 28.0, 1.75, rgba(INK, 0.85));
-        self.hit(x - 14.0, y - 8.0, w + 14.0, h + 16.0, Action::Sheet(Sheet::Boot));
+        let (w, h) = (22.0, 72.0);
+        let (x, y) = (self.w - 12.0, self.h * 0.30);
+        d.rect(Layer::Top, x, y, w, h, 11.0, rgba(0x2C2C2E, 0.55));
+        d.rect(Layer::Top, x + 4.0, y + 22.0, 3.5, 28.0, 1.75, rgba(WHITE, 0.85));
+        self.hit(x - 16.0, y - 8.0, w + 14.0, h + 16.0, Action::Sheet(Sheet::Boot));
     }
 
-    fn sheet_h(&self) -> f32 { match self.sheet { Sheet::Boot => (self.h * 0.66).clamp(420.0, 640.0), Sheet::Apk => 336.0 + self.bottom } }
+    fn sheet_h(&self) -> f32 { match self.sheet { Sheet::Boot => (self.h * 0.66).clamp(420.0, 640.0), Sheet::Apk => 330.0, Sheet::Edit => 390.0 } }
 
-    /// A sheet of glass from the bottom edge. It is drawn over everything, and takes every touch while it is open.
+    /// One UI's sheet: a card that stands free over the lower edge. It is drawn over everything, and takes every touch while it is open.
     fn sheet(&mut self, d: &mut Draw) {
-        let (h, k) = (self.sheet_h(), self.up.x.clamp(0.0, 1.06));
-        let (y, w) = (self.h - h * k, self.w.min(560.0));
-        let x = (self.w - w) / 2.0;
+        let (h, k) = (self.sheet_h(), self.up.x.clamp(0.0, 1.04));
+        let w = (self.w - 20.0).min(560.0);
+        let (x, y) = ((self.w - w) / 2.0, self.h - (h + self.bottom + 10.0) * k);
         self.hits.clear();
         if self.up.target > 0.0 { self.hit(0.0, 0.0, self.w, self.h, Action::CloseSheet); self.hits.push(Hit { x, y, w, h, a: Action::None }); }
-        d.rect(Layer::TopUnder, 0.0, 0.0, self.w, self.h, 0.0, rgba(0x000000, 0.35 * k.min(1.0)));
-        d.glass_top(x + 6.0, y, w - 12.0, h + 60.0, 38.0, GlassStyle { frost: 1.0, ..GlassStyle::tinted(0x1C1C1E, 0.86) });
-        d.rect(Layer::Top, self.w / 2.0 - 18.0, y + 8.0, 36.0, 5.0, 2.5, rgba(INK, 0.3));
-        match self.sheet { Sheet::Boot => self.boot_sheet(d, x + 26.0, y + 28.0, w - 52.0, h - 28.0), Sheet::Apk => self.apk_sheet(d, x + 26.0, y + 28.0, w - 52.0, h - 28.0) }
+        d.top_alpha = 1.0;
+        d.rect(Layer::Top, 0.0, 0.0, self.w, self.h, 0.0, rgba(0x000000, 0.5 * k.min(1.0)));
+        d.rect(Layer::Top, x, y, w, h, 30.0, rgba(if theme().bg == 0 { 0x1F1F22 } else { 0xFCFCFD }, 1.0));
+        d.rect(Layer::Top, self.w / 2.0 - 18.0, y + 9.0, 36.0, 4.0, 2.0, rgba(theme().track, 1.0));
+        let (x, y, w, h) = (x + 24.0, y + 30.0, w - 48.0, h - 50.0);
+        match self.sheet { Sheet::Boot => self.boot_sheet(d, x, y, w, h), Sheet::Apk => self.apk_sheet(d, x, y, w, h), Sheet::Edit => self.edit_sheet(d, x, y, w, h) }
     }
 
-    /// Two or three glass buttons side by side on a sheet.
-    fn sheet_buttons(&mut self, d: &mut Draw, x: f32, y: f32, w: f32, list: &[(&str, &'static str, u32, Action)]) {
-        let bw = (w - 10.0 * (list.len() as f32 - 1.0)) / list.len() as f32;
-        for (i, (t, icon, c, a)) in list.iter().enumerate() {
-            let bx = x + (bw + 10.0) * i as f32;
-            if self.up.target > 0.0 { self.hit(bx, y, bw, 48.0, *a); }
-            let p = self.down(*a);
-            let k = press_scale(bw, 48.0, p);
-            let g = if *c == GREEN { GlassStyle::tinted(GREEN, 0.3) } else { GlassStyle::tinted(0xFFFFFF, 0.1) };
-            d.glass_top(bx - bw * (k - 1.0) / 2.0, y - 24.0 * (k - 1.0), bw * k, 48.0 * k, 24.0 * k, GlassStyle { press: p.clamp(0.0, 1.0), ..g });
-            let gap = 25.0;
-            let tw = d.measure(15.0, FontW::Bold, t).min(bw - 20.0 - gap);
-            let left = bx + (bw - tw - gap) / 2.0;
-            let c = rgba(*c, if *a == Action::None { 0.4 } else { 1.0 });
-            d.icon(Layer::Top, icon, left, y + 15.0, 18.0, c);
-            d.fit(Layer::Top, left + gap, y + 14.5, 15.0, FontW::Bold, c, t, tw + 0.5);
+    /// Buttons side by side at the end of a sheet; the last is the one that is meant.
+    fn sheet_buttons(&mut self, d: &mut Draw, x: f32, y: f32, w: f32, list: &[(&str, &'static str, Action)]) {
+        let th = theme();
+        let bw = (w - 8.0 * (list.len() as f32 - 1.0)) / list.len() as f32;
+        for (i, (t, icon, a)) in list.iter().enumerate() {
+            let (fill, c) = if *a == Action::Stop { (if th.bg == 0 { 0x3A2526 } else { 0xFBE4E3 }, th.red) } else if i + 1 == list.len() { (th.button, WHITE) } else { (if th.bg == 0 { 0x343438 } else { 0xE9EAED }, th.ink) };
+            self.button(d, Layer::Top, x + (bw + 8.0) * i as f32, y, bw, 48.0, t, icon, fill, c, *a);
         }
+        if self.up.target == 0.0 { self.hits.clear(); }
+    }
+
+    /// A ROM's name and its picture.
+    fn edit_sheet(&mut self, d: &mut Draw, x: f32, y: f32, w: f32, h: f32) {
+        let th = theme();
+        let Some((name, own)) = self.oses.get(self.chosen).map(|o| (o.name.clone(), o.path().join("cover.png").exists())) else { return };
+        d.text(Layer::Top, x, y, 21.0, FontW::Bold, rgba(th.ink, 1.0), tr!("Name and picture"));
+        let (pw, ph) = (118.0, 177.0);
+        let py = y + 44.0;
+        d.cover(Layer::Top, self.chosen, x, py, pw, ph, 20.0, 1.0);
+        self.hit(x, py, pw, ph, Action::Picture);
+        let (tx, tw) = (x + pw + 18.0, w - pw - 18.0);
+        d.text(Layer::Top, tx, py + 2.0, 13.0, FontW::Medium, rgba(th.muted, 1.0), tr!("Name of the ROM"));
+        let field = if th.bg == 0 { 0x2B2B2F } else { 0xF0F1F3 };
+        d.rect(Layer::Top, tx, py + 24.0, tw, 48.0, 16.0, mix(rgba(field, 1.0), rgba(0x808080, 1.0), 0.2 * self.down(Action::Name)));
+        d.fit(Layer::Top, tx + 14.0, py + 37.0, 16.0, FontW::Bold, rgba(th.ink, 1.0), &name, tw - 52.0);
+        d.icon(Layer::Top, "pencil", tx + tw - 32.0, py + 39.0, 18.0, rgba(th.green, 1.0));
+        self.hit(tx, py + 24.0, tw, 48.0, Action::Name);
+        d.text(Layer::Top, tx, py + 86.0, 13.0, FontW::Medium, rgba(th.muted, 1.0), tr!("Picture"));
+        let soft = if th.bg == 0 { 0x343438 } else { 0xE9EAED };
+        self.button(d, Layer::Top, tx, py + 108.0, tw, 42.0, tr!("Pick a picture"), "image", soft, th.ink, Action::Picture);
+        if own {
+            d.fit(Layer::Top, tx + 4.0, py + 158.0, 13.5, FontW::Bold, rgba(th.green, 1.0), tr!("Use AndroGsi's picture"), tw - 4.0);
+            self.hit(tx, py + 152.0, tw, 30.0, Action::NoPicture);
+        }
+        let run = self.runs(self.chosen);
+        let mut list = vec![(tr!("Done"), "", Action::CloseSheet)];
+        if !run && self.screen == Screen::Home { list.insert(0, (tr!("Delete"), "", Action::Remove)); }
+        self.sheet_buttons(d, x, y + h - 48.0, w, &list);
     }
 
     fn boot_sheet(&mut self, d: &mut Draw, x: f32, y: f32, w: f32, h: f32) {
+        let th = theme();
         let state = machine::state();
         let on = state == State::On;
         let stage = machine::stage();
         let names = [tr!("Kernel"), tr!("System"), tr!("Data"), tr!("Android"), tr!("Boot animation"), tr!("Home screen")];
         let (c, head) = match &state {
-            State::Off => (MUTED, tr!("The ROM is off").to_string()),
-            State::Ended(why) if why.is_empty() => (MUTED, tr!("The ROM is off").to_string()),
-            State::Ended(_) => (RED, tr!("The ROM stopped").to_string()),
-            _ if stage == machine::HOME => (GREEN, tr!("The ROM is running").to_string()),
-            _ => (AMBER, format!("{} {}", tr!("Starting"), system::name())),
+            State::Off => (th.muted, tr!("The ROM is off").to_string()),
+            State::Ended(why) if why.is_empty() => (th.muted, tr!("The ROM is off").to_string()),
+            State::Ended(_) => (th.red, tr!("The ROM stopped").to_string()),
+            _ if stage == machine::HOME => (th.green, tr!("The ROM is running").to_string()),
+            _ => (th.amber, format!("{} {}", tr!("Starting"), system::name())),
         };
         d.rect(Layer::Top, x, y + 8.0, 10.0, 10.0, 5.0, rgba(c, 1.0));
         let t = machine::seconds().map(|s| format!("{}:{:02}", s / 60, s % 60)).unwrap_or_default();
         let tw = d.measure(15.0, FontW::Medium, &t);
-        d.text(Layer::Top, x + w - tw, y + 4.0, 15.0, FontW::Medium, rgba(MUTED, 1.0), &t);
-        d.fit(Layer::Top, x + 20.0, y, 21.0, FontW::Black, rgba(INK, 1.0), &head, w - 32.0 - tw);
+        d.text(Layer::Top, x + w - tw, y + 4.0, 15.0, FontW::Medium, rgba(th.muted, 1.0), &t);
+        d.fit(Layer::Top, x + 20.0, y, 21.0, FontW::Bold, rgba(th.ink, 1.0), &head, w - 32.0 - tw);
         // One bar for each part of the start, lit by what the ROM itself reported.
         let (n, gap) = (names.len(), 5.0);
         let one = (w - gap * (n as f32 - 1.0)) / n as f32;
         for i in 0..n {
             let a = if i < stage as usize { 1.0 } else if on && i == stage as usize { 0.35 + 0.25 * (self.time * 4.0).sin() } else { 0.0 };
             let bx = x + (one + gap) * i as f32;
-            d.rect(Layer::Top, bx, y + 40.0, one, 5.0, 2.5, rgba(0xFFFFFF, 0.14));
-            if a > 0.0 { d.rect(Layer::Top, bx, y + 40.0, one, 5.0, 2.5, rgba(GREEN, a)); }
+            d.rect(Layer::Top, bx, y + 40.0, one, 5.0, 2.5, rgba(th.track, 0.55));
+            if a > 0.0 { d.rect(Layer::Top, bx, y + 40.0, one, 5.0, 2.5, rgba(th.green, a)); }
         }
         let doing = names[(stage as usize).min(n - 1)];
-        d.fit(Layer::Top, x, y + 54.0, 14.0, FontW::Bold, rgba(INK, 0.95), &if stage == machine::HOME { tr!("Reached the home screen").to_string() } else { format!("{}/{n} · {doing}", (stage as usize + 1).min(n)) }, w);
+        d.fit(Layer::Top, x, y + 54.0, 14.0, FontW::Bold, rgba(th.ink, 1.0), &if stage == machine::HOME { tr!("Reached the home screen").to_string() } else { format!("{}/{n} · {doing}", (stage as usize + 1).min(n)) }, w);
         let gpu = machine::renderer().unwrap_or_else(|| tr!("not told yet").into());
         let soft = gpu.contains("SwiftShader") || gpu.contains("llvmpipe");
-        d.fit(Layer::Top, x, y + 75.0, 13.0, FontW::Medium, rgba(if soft { AMBER } else { MUTED }, 1.0), &format!("{}: {gpu}", tr!("Graphics")), w);
+        d.fit(Layer::Top, x, y + 75.0, 13.0, FontW::Medium, rgba(if soft { th.amber } else { th.muted }, 1.0), &format!("{}: {gpu}", tr!("Graphics")), w);
         let slow = machine::engine_failed().is_some();
-        if slow { d.fit(Layer::Top, x, y + 94.0, 13.0, FontW::Medium, rgba(AMBER, 1.0), tr!("The fast engine failed on this phone. The usual one is in use."), w); }
+        if slow { d.fit(Layer::Top, x, y + 94.0, 13.0, FontW::Medium, rgba(th.amber, 1.0), tr!("The fast engine failed on this phone. The usual one is in use."), w); }
         // The log, its newest line last.
         let top = if slow { 121.0 } else { 102.0 };
         let (ly, line) = (y + top, 13.5);
-        let lh = h - top - 48.0 - 16.0 - 14.0 - self.bottom;
-        d.rect(Layer::Top, x - 6.0, ly, w + 12.0, lh, 18.0, rgba(0x000000, 0.45));
+        let lh = h - top - 48.0 - 14.0;
+        d.rect(Layer::Top, x - 6.0, ly, w + 12.0, lh, 18.0, rgba(0x0E0E10, 1.0));
         let (rows, cols) = (((lh - 18.0) / line) as usize, ((w - 12.0) / d.measure(9.0, FontW::Mono, "0")) as usize);
         {
             let all = machine::CONSOLE.lock().unwrap();
             for (i, l) in all[all.len().saturating_sub(rows)..].iter().enumerate() {
                 let bad = l.contains("panic") || l.contains("Fatal") || l.contains("FATAL");
                 let l: String = l.chars().take(cols).collect();
-                d.text(Layer::Top, x + 4.0, ly + 9.0 + line * i as f32, 9.0, FontW::Mono, rgba(if bad { RED } else if l.contains("androgsi") { GREEN } else { 0xC4C4C9 }, 1.0), &l);
+                d.text(Layer::Top, x + 4.0, ly + 9.0 + line * i as f32, 9.0, FontW::Mono, rgba(if bad { 0xFF7A75 } else if l.contains("androgsi") { GREEN } else { 0xC4C4C9 }, 1.0), &l);
             }
         }
         let by = ly + lh + 14.0;
         if on {
-            let a = if self.screen == Screen::Rom { (tr!("Exit"), "chevron-down", INK, Action::Hide) } else { (tr!("Open"), "smartphone", INK, Action::Resume) };
-            self.sheet_buttons(d, x, by, w, &[(apk::kind(), "package-plus", INK, Action::Sheet(Sheet::Apk)), a, (tr!("Stop"), "power", RED, Action::Stop)]);
+            let a = if self.screen == Screen::Rom { (tr!("Exit"), "", Action::Hide) } else { (tr!("Open"), "", Action::Resume) };
+            self.sheet_buttons(d, x, by, w, &[(tr!("Stop"), "", Action::Stop), (apk::kind(), "package-plus", Action::Sheet(Sheet::Apk)), a]);
         } else {
-            let start = if self.oses.is_empty() { Action::None } else { Action::Start };
-            self.sheet_buttons(d, x, by, w, &[(tr!("Share the log"), "share-2", INK, Action::Log), (tr!("Start"), "play", GREEN, start)]);
+            let start = if self.oses.get(self.chosen).is_none() { Action::None } else { Action::Start };
+            self.sheet_buttons(d, x, by, w, &[(tr!("Share the log"), "", Action::Log), (tr!("Start"), "play", start)]);
         }
     }
 
     fn apk_sheet(&mut self, d: &mut Draw, x: f32, y: f32, w: f32, h: f32) {
-        d.text(Layer::Top, x, y, 21.0, FontW::Black, rgba(INK, 1.0), &tr!("Install an APK").replace("APK", apk::kind()));
+        let th = theme();
+        d.text(Layer::Top, x, y, 21.0, FontW::Bold, rgba(th.ink, 1.0), &tr!("Install an APK").replace("APK", apk::kind()));
         let (state, ready) = (apk::state(), apk::ready());
         let (icon, c, t, sub) = match &state {
-            apk::State::Sending { name, .. } => ("package", GREEN, name.clone(), tr!("Going into the ROM").to_string()),
-            apk::State::Installing(name) => ("package", GREEN, name.clone(), tr!("The ROM installs it").to_string()),
-            apk::State::Done(name) => ("circle-check", GREEN, name.clone(), tr!("Installed. It is among the ROM's apps.").to_string()),
-            apk::State::Failed(e) => ("circle-x", RED, tr!("Not installed").to_string(), i18n::translated(e).to_string()),
-            _ if ready => ("package-plus", GREEN, tr!("The ROM is ready for APKs").to_string(), tr!("Pick an ARM64 APK from this phone.").to_string()),
-            _ if machine::state() == State::On => ("info", AMBER, tr!("The ROM still starts").to_string(), tr!("APKs can go in once it is at its home screen.").to_string()),
-            _ => ("info", MUTED, tr!("The ROM is off").to_string(), tr!("Start it first. APKs go into the running ROM.").to_string()),
+            apk::State::Sending { name, .. } => ("package", th.green, name.clone(), tr!("Going into the ROM").to_string()),
+            apk::State::Installing(name) => ("package", th.green, name.clone(), tr!("The ROM installs it").to_string()),
+            apk::State::Done(name) => ("circle-check", th.green, name.clone(), tr!("Installed. It is among the ROM's apps.").to_string()),
+            apk::State::Failed(e) => ("circle-x", th.red, tr!("Not installed").to_string(), i18n::translated(e).to_string()),
+            _ if ready => ("package-plus", th.green, tr!("The ROM is ready for APKs").to_string(), tr!("Pick an ARM64 APK from this phone.").to_string()),
+            _ if machine::state() == State::On => ("info", th.amber, tr!("The ROM still starts").to_string(), tr!("APKs can go in once it is at its home screen.").to_string()),
+            _ => ("info", th.muted, tr!("The ROM is off").to_string(), tr!("Start it first. APKs go into the running ROM.").to_string()),
         };
         let (t, sub) = (if matches!(state, apk::State::Idle) { t.replace("APK", apk::kind()) } else { t }, sub.replace("APK", apk::kind()));
-        d.rect(Layer::Top, x - 6.0, y + 42.0, w + 12.0, h - 42.0 - 48.0 - 28.0 - self.bottom, 22.0, rgba(0x000000, 0.35));
-        d.rect(Layer::Top, x + 8.0, y + 58.0, 48.0, 48.0, 14.0, rgba(0xFFFFFF, 0.10));
+        d.rect(Layer::Top, x - 6.0, y + 42.0, w + 12.0, h - 42.0 - 48.0 - 16.0, 22.0, rgba(if th.bg == 0 { 0x2B2B2F } else { 0xF0F1F3 }, 1.0));
+        d.rect(Layer::Top, x + 8.0, y + 58.0, 48.0, 48.0, 24.0, rgba(c, 0.15));
         d.icon(Layer::Top, icon, x + 20.0, y + 70.0, 24.0, rgba(c, 1.0));
-        d.fit(Layer::Top, x + 70.0, y + 60.0, 16.0, FontW::Bold, rgba(INK, 1.0), &t, w - 78.0);
+        d.fit(Layer::Top, x + 70.0, y + 60.0, 16.0, FontW::Bold, rgba(th.ink, 1.0), &t, w - 78.0);
         // The ROM's own words can be long: four lines of them are enough to know what is wrong.
-        for (i, l) in d.wrap(13.0, FontW::Medium, &sub, w - 78.0).iter().take(4).enumerate() { d.text(Layer::Top, x + 70.0, y + 83.0 + 18.0 * i as f32, 13.0, FontW::Medium, rgba(MUTED, 1.0), l); }
+        for (i, l) in d.wrap(13.0, FontW::Medium, &sub, w - 78.0).iter().take(4).enumerate() { d.text(Layer::Top, x + 70.0, y + 83.0 + 18.0 * i as f32, 13.0, FontW::Medium, rgba(th.muted, 1.0), l); }
         if let apk::State::Sending { done, total, .. } = state {
-            self.bar(d, Layer::Top, x + 8.0, y + 124.0, w - 16.0, done as f32 / total.max(1) as f32, GREEN);
-            d.text(Layer::Top, x + 8.0, y + 138.0, 13.0, FontW::Medium, rgba(MUTED, 1.0), &format!("{:.1} / {:.1} MB", done as f64 / 1e6, total as f64 / 1e6));
+            self.bar(d, Layer::Top, x + 8.0, y + 124.0, w - 16.0, done as f32 / total.max(1) as f32);
+            d.text(Layer::Top, x + 8.0, y + 138.0, 13.0, FontW::Medium, rgba(th.muted, 1.0), &format!("{:.1} / {:.1} MB", done as f64 / 1e6, total as f64 / 1e6));
         }
         let pick = if ready && !apk::busy() { Action::PickApk } else { Action::None };
-        self.sheet_buttons(d, x, y + h - 48.0 - 14.0 - self.bottom, w, &[(tr!("Close"), "x", INK, Action::CloseSheet), (&tr!("Pick an APK").replace("APK", apk::kind()), "file-up", GREEN, pick)]);
+        self.sheet_buttons(d, x, y + h - 48.0, w, &[(tr!("Close"), "", Action::CloseSheet), (&tr!("Pick an APK").replace("APK", apk::kind()), "file-up", pick)]);
     }
 
-    /// iOS 27 alert: scales 1.2 -> 1 while fading in; dismissal only fades.
+    /// One UI's question: a card over the lower edge, its answers in words.
     fn dialog(&mut self, d: &mut Draw) {
-        let k = self.dlg.value().clamp(0.0, 1.0);
+        let th = theme();
+        let k = self.dlg.x.clamp(0.0, 1.0);
         let (title, msg, yes) = match self.asked {
             Confirm::Remove => (tr!("Delete this ROM?"), tr!("Its apps and data in AndroGsi go too. Your zip stays."), tr!("Delete")),
             Confirm::Stop => (tr!("Stop the ROM?"), tr!("What is not saved in it is lost, as when a battery is pulled out."), tr!("Stop")),
         };
         if self.confirm.is_some() { self.hits.clear(); self.hit(0.0, 0.0, self.w, self.h, Action::No); }
-        d.rect(Layer::TopUnder, 0.0, 0.0, self.w, self.h, 0.0, rgba(0x000000, 0.45 * k));
-        let w = (self.w - 64.0).min(320.0);
-        let lines = d.wrap(14.0, FontW::Medium, msg, w - 48.0);
-        let h = 124.0 + 20.0 * lines.len() as f32;
-        let sc = self.dlg_scale.value();
-        let (cx, cy) = (self.w / 2.0, self.h / 2.0);
         d.top_alpha = k;
-        d.glass_top(cx - w * sc / 2.0, cy - h * sc / 2.0, w * sc, h * sc, 32.0 * sc, GlassStyle { frost: 1.0, ..GlassStyle::tinted(0x1C1C1E, 0.96) });
-        let oy = cy - h / 2.0;
-        let at = |v: f32| cy + (v - cy) * sc;
-        d.fit_center(Layer::Top, cx, at(oy + 22.0), 17.0 * sc, FontW::Bold, rgba(INK, 1.0), title, (w - 36.0) * sc);
-        for (i, l) in lines.iter().enumerate() { d.text_center(Layer::Top, cx, at(oy + 52.0 + 20.0 * i as f32), 14.0 * sc, FontW::Medium, rgba(MUTED, 1.0), l); }
-        let (bw, by) = ((w - 48.0) / 2.0, oy + h - 64.0);
-        for (i, (label, c, a)) in [(tr!("Cancel"), INK, Action::No), (yes, RED, Action::Yes)].into_iter().enumerate() {
-            let bx = cx - w / 2.0 + 18.0 + i as f32 * (bw + 12.0);
-            if self.confirm.is_some() { self.hit(bx, by, bw, 46.0, a); }
+        d.rect(Layer::Top, 0.0, 0.0, self.w, self.h, 0.0, rgba(0x000000, 0.5));
+        let w = (self.w - 20.0).min(420.0);
+        let lines = d.wrap(15.0, FontW::Medium, msg, w - 48.0);
+        let h = 138.0 + 21.0 * lines.len() as f32;
+        let (x, y) = ((self.w - w) / 2.0, self.h - self.bottom - 10.0 - h + 40.0 * (1.0 - k));
+        d.rect(Layer::Top, x, y, w, h, 30.0, rgba(if th.bg == 0 { 0x252528 } else { 0xFCFCFD }, 1.0));
+        d.fit(Layer::Top, x + 24.0, y + 22.0, 19.0, FontW::Bold, rgba(th.ink, 1.0), title, w - 48.0);
+        for (i, l) in lines.iter().enumerate() { d.text(Layer::Top, x + 24.0, y + 57.0 + 21.0 * i as f32, 15.0, FontW::Medium, rgba(th.muted, 1.0), l); }
+        let (bw, by) = ((w - 32.0) / 2.0, y + h - 62.0);
+        for (i, (label, c, a)) in [(tr!("Cancel"), th.ink, Action::No), (yes, th.red, Action::Yes)].into_iter().enumerate() {
+            let bx = x + 12.0 + i as f32 * (bw + 8.0);
+            if self.confirm.is_some() { self.hit(bx, by, bw, 48.0, a); }
             let p = self.down(a);
-            let g = press_scale(bw, 46.0, p) * sc;
-            let (mx, my) = (cx + (bx + bw / 2.0 - cx) * sc, at(by + 23.0));
-            let st = if i == 1 { GlassStyle::tinted(RED, 0.3) } else { GlassStyle::tinted(0xFFFFFF, 0.1) };
-            d.glass_top(mx - bw * g / 2.0, my - 23.0 * g, bw * g, 46.0 * g, 23.0 * g, GlassStyle { press: p.clamp(0.0, 1.0), ..st });
-            d.fit_center(Layer::Top, mx, my - 9.5 * sc, 15.5 * sc, FontW::Bold, rgba(c, 1.0), label, (bw - 16.0) * sc);
+            if p > 0.01 { d.rect(Layer::Top, bx, by, bw, 48.0, 24.0, rgba(0x808080, 0.2 * p)); }
+            d.fit_center(Layer::Top, bx + bw / 2.0, by + 14.0, 17.0, FontW::Bold, rgba(c, 1.0), label, bw - 20.0);
         }
+        d.rect(Layer::Top, self.w / 2.0, by + 15.0, 1.0, 18.0, 0.0, rgba(th.track, 1.0));
         d.top_alpha = 1.0;
-    }
-
-    fn bar_full(&self) -> f32 { (self.w - 48.0).min(330.0) }
-
-    /// iOS 27's tab bar: a glass lens slides between the tabs, lifts while held and stretches with its speed; scrolling down makes
-    /// the bar a circle with the current tab.
-    fn tab_bar(&mut self, d: &mut Draw) {
-        let c = self.compact.x;
-        let cc = c.clamp(0.0, 1.0);
-        let full = self.bar_full();
-        let (bw, bh) = (full + (54.0 - full) * c, 66.0 + (54.0 - 66.0) * c);
-        let lift = self.lift.x.clamp(0.0, 1.2);
-        let grow = press_scale(bw, bh, lift * (1.0 - cc));
-        let x0 = (self.w - full) / 2.0 + (24.0 - (self.w - full) / 2.0) * cc;
-        let y0 = self.h - self.bottom - 12.0 - 66.0 + (66.0 - bh) / 2.0;
-        let (gw, gh) = (bw * grow, bh * grow);
-        let (x, y) = (x0 - (gw - bw) / 2.0, y0 - (gh - bh) / 2.0);
-        d.shadow(Layer::TopUnder, x, y + 8.0, gw, gh, gh / 2.0, 22.0, rgba(0x000000, 0.4));
-        d.glass_top(x, y, gw, gh, gh / 2.0, GlassStyle::bar());
-        let (slot, fx, vis) = (full / 3.0, (self.w - full) / 2.0, 1.0 - cc);
-        if vis > 0.01 {
-            let v = (self.lens.v * slot).abs() / 1100.0;
-            let lw = (slot - 8.0 + 16.0 * lift) / (1.0 - (v * 0.75).min(0.2));
-            let lh = (bh - 10.0 + 16.0 * lift) * (1.0 - (v * 0.25).min(0.2));
-            let ta = d.top_alpha;
-            d.top_alpha *= vis;
-            d.glass_top(fx + self.lens.x * slot + (slot - lw) / 2.0, y0 + (bh - lh) / 2.0, lw, lh, lh / 2.0, GlassStyle::lens(lift.min(1.0)));
-            d.top_alpha = ta;
-        }
-        for (i, (icon, t)) in [("house", tr!("Home")), ("cpu", tr!("Device")), ("settings", tr!("Settings"))].into_iter().enumerate() {
-            let col = mix(rgba(INK, 0.85), rgba(GREEN, 1.0), 1.0 - (self.lens.x - i as f32).abs().min(1.0));
-            let sel = i == self.tab;
-            let a = if sel { 1.0 } else { vis };
-            if cc < 0.5 { self.hit(fx + slot * i as f32, y0, slot, bh, Action::Tab(i)); }
-            if a < 0.01 { continue; }
-            let far = fx + slot * (i as f32 + 0.5);
-            let cx = if sel { far + (x0 + bw / 2.0 - far) * cc } else { far };
-            let size = 24.0 + 4.0 * cc;
-            let iy = y0 + bh / 2.0 - size / 2.0 - 9.0 * (1.0 - cc);
-            d.icon(Layer::Top, icon, cx - size / 2.0, iy, size, [col[0], col[1], col[2], col[3] * a]);
-            if cc < 0.95 { d.fit_center(Layer::Top, cx, iy + 29.0, 11.5, FontW::Bold, [col[0], col[1], col[2], col[3] * (1.0 - cc) * a], t, slot - 10.0); }
-        }
-        if cc >= 0.5 { self.hit(x0, y0, bw, bh, Action::ExpandBar); }
     }
 }
 
-/// The ROM has drawn something.
 fn shown() -> bool { crate::androgpu::SCREEN.lock().unwrap().w > 0 }

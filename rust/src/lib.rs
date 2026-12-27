@@ -7,6 +7,7 @@ pub mod androgpu;
 pub mod andronet;
 pub mod apk;
 pub mod atlas;
+pub mod cover;
 pub mod draw;
 pub mod gfx;
 pub mod i18n;
@@ -213,11 +214,16 @@ impl ApplicationHandler for App {
             WindowEvent::Focused(true) => {
                 #[cfg(target_os = "android")]
                 {
+                    draw::NIGHT.store(android::night(), std::sync::atomic::Ordering::Relaxed);
                     if let Some((kind, name, uri)) = android::picked() {
-                        match android::open_uri(&uri) {
-                            Some(f) if kind == "apk" => self.ui.open_apk(f, &name),
-                            Some(f) => self.ui.open_rom(f, &name),
-                            None => self.ui.toast(tr!("This file cannot be read")),
+                        match kind.as_str() {
+                            "name" => self.ui.rename(&name),
+                            "cover" => if self.ui.cover_file().is_some_and(|p| android::cover(&uri, &p.to_string_lossy())) { self.ui.load_covers(); } else { self.ui.toast(tr!("This file cannot be read")); },
+                            _ => match android::open_uri(&uri) {
+                                Some(f) if kind == "apk" => self.ui.open_apk(f, &name),
+                                Some(f) => self.ui.open_rom(f, &name),
+                                None => self.ui.toast(tr!("This file cannot be read")),
+                            },
                         }
                     }
                 }
@@ -265,6 +271,7 @@ fn android_main(app: winit::platform::android::activity::AndroidApp) {
     logs::init();
     android::init(&app);
     i18n::set(&android::language());
+    draw::NIGHT.store(android::night(), std::sync::atomic::Ordering::Relaxed);
     // The activity came back in a process that already ran one: winit allows one event loop per process.
     let event_loop = match EventLoop::builder().with_android_app(app.clone()).build() {
         Ok(e) => e,

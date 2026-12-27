@@ -8,6 +8,7 @@ fn fail(m: &str) -> ! { eprintln!("FAILED: {m}"); std::process::exit(1) }
 
 fn main() {
     androgsi::logs::init();
+    if std::env::var("ANDROGSI_LIGHT").is_ok() { androgsi::draw::NIGHT.store(false, std::sync::atomic::Ordering::Relaxed); }
     if let Ok(l) = std::env::var("ANDROGSI_LANGUAGE") { androgsi::i18n::set(&l); }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -100,10 +101,12 @@ fn shot(screen: &str, out: &str, rest: &[&str]) {
     let on = || *machine::STATE.lock().unwrap() = machine::State::On;
     picture(rest, out, |u| match screen {
         "home" => {}
-        "import" => state(Phase::Unpacking { done: 1_790_000_000, total: 4_184_408_064 }),
-        "failed" => state(Phase::Failed(androgsi::msg!("The file is incomplete. Download it again.").into())),
-        "device" => u.act(ui::Action::Tab(1)),
-        "settings" => u.act(ui::Action::Tab(2)),
+        "new" => u.act(ui::Action::Open(usize::MAX)),
+        "import" => { state(Phase::Unpacking { done: 1_790_000_000, total: 4_184_408_064 }); u.act(ui::Action::Open(usize::MAX)); }
+        "failed" => { state(Phase::Failed(androgsi::msg!("The file is incomplete. Download it again.").into())); u.act(ui::Action::Open(usize::MAX)); }
+        "page" => u.act(ui::Action::Open(u.chosen())),
+        "edit" => u.act(ui::Action::Edit(u.chosen())),
+        "settings" => u.act(ui::Action::Settings),
         "log" => u.act(ui::Action::Log),
         "remove" => u.act(ui::Action::Remove),
         "apk" => { on(); apk::set(apk::State::Sending { name: "Aurora Store.apk".into(), done: 6_100_000, total: 9_400_000 }); u.act(ui::Action::Resume); u.act(ui::Action::Sheet(ui::Sheet::Apk)); }

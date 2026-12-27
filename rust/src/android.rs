@@ -45,7 +45,7 @@ fn get(name: &'static jni::strings::JNIStr) -> String {
     }).unwrap_or_default()
 }
 
-/// Android's file picker. `kind` comes back with the file: "rom" or "apk".
+/// Android's file picker. `kind` comes back with the file: "rom", "apk" or "cover".
 pub fn pick(kind: &str) { call(jni_str!("pick"), kind); }
 /// The document picked since the last call: its kind, its name and its address.
 pub fn picked() -> Option<(String, String, String)> {
@@ -62,6 +62,17 @@ pub fn open_uri(uri: &str) -> Option<std::fs::File> {
     })?;
     (fd >= 0).then(|| unsafe { std::fs::File::from_raw_fd(fd) })
 }
+/// Asks for a name; it comes back through `picked`, of the kind "name".
+pub fn ask_name(question: &str, now: &str) { call(jni_str!("askName"), &format!("{question}\n{now}")); }
+/// Makes the picked picture a ROM's own, cut to its shape, as a PNG at `path`.
+pub fn cover(uri: &str, path: &str) -> bool {
+    with_env(|env, act| {
+        let (a, b, w, h): (JObject, JObject, _, _) = (env.new_string(uri)?.into(), env.new_string(path)?.into(), crate::gfx::COVER.0 as i32, crate::gfx::COVER.1 as i32);
+        env.call_method(act, jni_str!("cover"), jni_sig!("(Ljava/lang/String;Ljava/lang/String;II)Z"), &[JValue::Object(&a), JValue::Object(&b), JValue::Int(w), JValue::Int(h)])?.z()
+    }).unwrap_or(false)
+}
+/// Whether the phone is in its dark mode; its system bars follow here.
+pub fn night() -> bool { get(jni_str!("night")) == "1" }
 /// Keeps the app going behind others and with the screen off, under a notification that says `what`; "" ends that.
 pub fn keep(what: &str) { call(jni_str!("keep"), what); }
 pub fn to_back() { call(jni_str!("toBack"), ""); }

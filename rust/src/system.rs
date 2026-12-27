@@ -46,6 +46,19 @@ pub struct Os { pub dir: String, pub name: String, pub size: u64, about: Vec<(St
 impl Os {
     pub fn about(&self, k: &str) -> Option<&str> { self.about.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str()) }
     pub fn path(&self) -> PathBuf { oses().join(&self.dir) }
+    /// The Android it is, "17"; "" where the image hides it.
+    pub fn version(&self) -> &str { self.about("ro.build.version.release").unwrap_or("") }
+}
+
+/// Gives a ROM the name that its owner wants. `about` is replaced as a whole, or a full storage would leave the ROM without it.
+pub fn rename(dir: &str, name: &str) -> io::Result<()> {
+    let p = oses().join(dir);
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    if name.is_empty() { return Ok(()); }
+    let about = std::fs::read_to_string(p.join("about"))?;
+    let about: String = about.lines().map(|l| if l.starts_with("name=") { format!("name={name}\n") } else { format!("{l}\n") }).collect();
+    std::fs::write(p.join("about.new"), about)?;
+    std::fs::rename(p.join("about.new"), p.join("about"))
 }
 
 fn oses() -> PathBuf { crate::data_dir().join("os") }
@@ -166,4 +179,21 @@ fn copy(f: &File, r: &rom::Rom, file: &str, dir: &std::path::Path) -> io::Result
     std::fs::write(dir.join("about"), about)?;
     say("ready to start".into());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_rom_gets_a_name() {
+        let d = std::env::temp_dir().join(format!("androgsi-name-{}", std::process::id()));
+        let _ = crate::DATA_DIR.set(d.clone());
+        let rom = crate::data_dir().join("os/7");
+        std::fs::create_dir_all(&rom).unwrap();
+        std::fs::write(rom.join("about"), "name=Android 17\nfile=x\nro.build.version.release=17\n").unwrap();
+        super::rename("7", "  My\nROM = 1 ").unwrap();
+        super::rename("7", " \n ").unwrap();
+        let all = super::installed();
+        assert_eq!((all[0].name.as_str(), all[0].version()), ("My ROM = 1", "17"));
+        std::fs::remove_dir_all(d).unwrap();
+    }
 }

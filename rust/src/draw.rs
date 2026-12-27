@@ -1,20 +1,33 @@
-//! The drawing kit, from the same author's Androi (`ui.rs`): shapes, text and glass in dp, and the springs that move them.
+//! The drawing kit: shapes, text and pictures in dp, and the springs that move them. The look is One UI's, after the app OneOS
+//! (docs/app/redesign-2.md there), in green.
 use crate::atlas::{Atlas, FontW};
-use crate::gfx::{Frame, Glass, Quad};
+use crate::gfx::{Frame, Quad, COVER};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
-pub const BG: u32 = 0x000000;
-pub const INK: u32 = 0xFFFFFF;
-pub const MUTED: u32 = 0x8E8E93;
+/// The colours of a mode. Text on every surface has a contrast of 4.5 or more.
+pub struct Theme {
+    pub bg: u32, pub card: u32, pub ink: u32, pub muted: u32, pub line: u32, pub icon: u32,
+    /// Text, icons and switches in AndroGsi's green, and the filled button under white text.
+    pub green: u32, pub button: u32,
+    pub amber: u32, pub red: u32,
+    pub tile_ok: u32, pub tile_warn: u32, pub track: u32,
+}
+static DARK: Theme = Theme { bg: 0x000000, card: 0x171719, ink: 0xFAFAFA, muted: 0xA6A6A6, line: 0x2F2F32, icon: 0xD0D0D0, green: 0x3DDC84, button: 0x17804B, amber: 0xFFB74D, red: 0xFF7A75, tile_ok: 0x203A2C, tile_warn: 0x47352A, track: 0x4A4A4E };
+static LIGHT: Theme = Theme { bg: 0xF1F2F4, card: 0xFFFFFF, ink: 0x101012, muted: 0x5E5E5E, line: 0xE3E3E6, icon: 0x3D3D3D, green: 0x0F7440, button: 0x17804B, amber: 0x8F5200, red: 0xC4261D, tile_ok: 0xE4F4EA, tile_warn: 0xFBEBDD, track: 0xB9B9BE };
+/// The phone's mode.
+pub static NIGHT: AtomicBool = AtomicBool::new(true);
+pub fn theme() -> &'static Theme { if NIGHT.load(Relaxed) { &DARK } else { &LIGHT } }
+/// The green of the logo and of what lies on a picture, in both modes.
 pub const GREEN: u32 = 0x3DDC84;
-pub const AMBER: u32 = 0xFFB340;
-pub const RED: u32 = 0xFF5A5F;
+pub const WHITE: u32 = 0xFFFFFF;
 
 pub fn rgba(hex: u32, a: f32) -> [f32; 4] {
     [((hex >> 16) & 255) as f32 / 255.0, ((hex >> 8) & 255) as f32 / 255.0, (hex & 255) as f32 / 255.0, a]
 }
 
+/// Top: sheets and dialogs, over the page.
 #[derive(Clone, Copy)]
-pub enum Layer { Scene, Under, Over, TopUnder, Top }
+pub enum Layer { Scene, Top }
 
 /// Frame builder in dp.
 pub struct Draw<'a> {
@@ -25,22 +38,21 @@ pub struct Draw<'a> {
     /// Page transition: horizontal offset (dp) and opacity of everything below the top layer.
     pub ox: f32,
     pub alpha: f32,
-    /// Opacity of the top layer (the tab bar fades behind a dialog).
     pub top_alpha: f32,
 }
 
 impl<'a> Draw<'a> {
     pub fn new(atlas: &'a mut Atlas, s: f32) -> Self {
-        Draw { f: Frame { clear: rgba(BG, 1.0), ..Default::default() }, atlas, s, glyphs: Vec::new(), ox: 0.0, alpha: 1.0, top_alpha: 1.0 }
+        Draw { f: Frame { clear: rgba(theme().bg, 1.0), ..Default::default() }, atlas, s, glyphs: Vec::new(), ox: 0.0, alpha: 1.0, top_alpha: 1.0 }
     }
     fn push(&mut self, l: Layer, mut q: Quad) {
-        let a = if matches!(l, Layer::Top | Layer::TopUnder) { self.top_alpha } else { self.alpha };
+        let a = if matches!(l, Layer::Top) { self.top_alpha } else { self.alpha };
         q.color[3] *= a;
         q.color2[3] *= a;
         self.list(l).push(q);
     }
     fn list(&mut self, l: Layer) -> &mut Vec<Quad> {
-        match l { Layer::Scene => &mut self.f.scene, Layer::Under => &mut self.f.under, Layer::Over => &mut self.f.over, Layer::TopUnder => &mut self.f.under2, Layer::Top => &mut self.f.top }
+        match l { Layer::Scene => &mut self.f.scene, Layer::Top => &mut self.f.top }
     }
     fn px(&self, x: f32, y: f32, w: f32, h: f32) -> [f32; 4] { [(x + self.ox) * self.s, y * self.s, w * self.s, h * self.s] }
 
@@ -56,25 +68,27 @@ impl<'a> Draw<'a> {
         let q = Quad { rect: self.px(x, y, w, h), color: top, color2: bottom, params: [r * self.s, 2.0, 0.0, 0.0], ..Default::default() };
         self.push(l, q);
     }
+    /// Over all of a picture, but only from `from` (0 to 1) downwards does it darken.
+    #[allow(clippy::too_many_arguments)]
+    pub fn shade(&mut self, l: Layer, x: f32, y: f32, w: f32, h: f32, r: f32, from: f32, a: f32) {
+        let q = Quad { rect: self.px(x, y, w, h), color: rgba(0x000000, 0.0), color2: rgba(0x000000, a), params: [r * self.s, 2.0, from, 0.0], ..Default::default() };
+        self.push(l, q);
+    }
     pub fn shadow(&mut self, l: Layer, x: f32, y: f32, w: f32, h: f32, r: f32, soft: f32, c: [f32; 4]) {
         let q = Quad { rect: self.px(x, y, w, h), color: c, params: [r * self.s, 3.0, soft * self.s, 0.0], ..Default::default() };
         self.push(l, q);
     }
     /// Where the system's own screen goes.
     pub fn screen(&mut self, [x, y, w, h]: [f32; 4]) { self.f.screen = Some(self.px(x, y, w, h)); }
-    pub fn glass(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, g: GlassStyle) { self.glass_in(false, x, y, w, h, r, g) }
-    /// Glass above everything else (tab bar, toast).
-    pub fn glass_top(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, g: GlassStyle) { self.glass_in(true, x, y, w, h, r, g) }
-    fn glass_in(&mut self, top: bool, x: f32, y: f32, w: f32, h: f32, r: f32, g: GlassStyle) {
-        let s = self.s;
-        let rect = self.px(x, y, w, h);
-        let list = if top { &mut self.f.glass2 } else { &mut self.f.glass };
-        list.push(Glass {
-            rect,
-            tint: g.tint,
-            params: [r * s, g.refract * s, g.frost, if top { self.top_alpha } else { self.alpha }],
-            extra: [g.bevel * s, g.dispersion, g.spec, g.press],
-        });
+    /// The picture at place `i` of the pictures, cut to fill the box; `light` below 1 darkens it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn cover(&mut self, l: Layer, i: usize, x: f32, y: f32, w: f32, h: f32, r: f32, light: f32) {
+        let (cw, ch) = (COVER.0 as f32, COVER.1 as f32);
+        // A flat box shows the upper middle: there the drawn ones have their number, and photos their subject.
+        let (kw, kh) = if w / h > cw / ch { (1.0, (h / w) * (cw / ch)) } else { ((w / h) * (ch / cw), 1.0) };
+        let (u, v) = ((i % 4) as f32 + (1.0 - kw) / 2.0, (i / 4 % 2) as f32 + (1.0 - kh) * 0.18);
+        let q = Quad { rect: self.px(x, y, w, h), uv: [u / 4.0, v / 2.0, (u + kw) / 4.0, (v + kh) / 2.0], color: [light, light, light, 1.0], params: [r * self.s, 4.0, 0.0, 0.0], ..Default::default() };
+        self.push(l, q);
     }
     /// Text with its top-left at (x, y); returns the width in dp.
     pub fn text(&mut self, l: Layer, x: f32, y: f32, px: f32, f: FontW, c: [f32; 4], t: &str) -> f32 {
@@ -106,11 +120,12 @@ impl<'a> Draw<'a> {
         self.fit(l, cx - w / 2.0, y, px, f, c, t, max);
     }
     /// An icon and a label in the middle of a button that is `w` wide.
-    pub fn labelled(&mut self, cx: f32, y: f32, w: f32, px: f32, icon: &'static str, size: f32, c: [f32; 4], t: &str) {
+    #[allow(clippy::too_many_arguments)]
+    pub fn labelled(&mut self, l: Layer, cx: f32, y: f32, w: f32, px: f32, icon: &'static str, size: f32, c: [f32; 4], t: &str) {
         let gap = size + 8.0;
         let tw = self.measure(px, FontW::Bold, t).min(w - 24.0 - gap);
-        self.icon(Layer::Over, icon, cx - (tw + gap) / 2.0, y, size, c);
-        self.fit(Layer::Over, cx - (tw + gap) / 2.0 + gap, y - 0.5, px, FontW::Bold, c, t, tw + 0.5);
+        self.icon(l, icon, cx - (tw + gap) / 2.0, y, size, c);
+        self.fit(l, cx - (tw + gap) / 2.0 + gap, y - 0.5, px, FontW::Bold, c, t, tw + 0.5);
     }
     /// Breaks `t` into lines no wider than `max`, at spaces, and between Chinese and Japanese characters.
     pub fn wrap(&mut self, px: f32, f: FontW, t: &str, max: f32) -> Vec<String> {
@@ -148,7 +163,7 @@ impl<'a> Draw<'a> {
     pub fn logo(&mut self, l: Layer, x: f32, y: f32, size: f32) {
         self.rect(l, x, y, size, size, size * 0.223, rgba(0x1C1C1E, 1.0));
         self.icon(l, "logo-body", x, y, size, rgba(GREEN, 1.0));
-        self.icon(l, "logo-screen", x, y, size, rgba(INK, 1.0));
+        self.icon(l, "logo-screen", x, y, size, rgba(WHITE, 1.0));
     }
 }
 
@@ -164,20 +179,6 @@ fn pieces(t: &str) -> Vec<&str> {
     }
     out.push(&t[from..]);
     out
-}
-
-#[derive(Clone, Copy)]
-pub struct GlassStyle { pub tint: [f32; 4], pub refract: f32, pub frost: f32, pub bevel: f32, pub dispersion: f32, pub spec: f32, pub press: f32 }
-
-impl GlassStyle {
-    /// Cards and bars: the regular material, frosted with a lens rim.
-    pub fn card() -> Self { GlassStyle { tint: rgba(0x1C1C1E, 0.55), refract: 14.0, frost: 0.92, bevel: 20.0, dispersion: 0.35, spec: 1.0, press: 0.0 } }
-    /// Tab bar: darker, so the content scrolling under it stays quiet.
-    pub fn bar() -> Self { GlassStyle { tint: rgba(0x1C1C1E, 0.6), ..Self::card() } }
-    /// Buttons tinted with a colour.
-    pub fn tinted(c: u32, a: f32) -> Self { GlassStyle { tint: rgba(c, a), refract: 10.0, frost: 0.85, bevel: 14.0, dispersion: 0.3, spec: 1.1, press: 0.0 } }
-    /// The moving selection lens in the tab bar: clearer, stronger bend.
-    pub fn lens(press: f32) -> Self { GlassStyle { tint: rgba(0x3A3A3C, 0.72 - 0.2 * press), refract: 16.0, frost: 0.85 - 0.4 * press, bevel: 16.0, dispersion: 0.6, spec: 1.3, press } }
 }
 
 // ---------- Animation ----------
@@ -208,32 +209,6 @@ impl Spring {
     }
 }
 
-/// iOS 27 alert timeline (UIAlertControllerVisualStyleAlert, from Glasmio's IosAlertMotion):
-/// a 0.404 s critically damped curve, (1 + w t) e^(-w t) settles to 0.001 at the end.
-#[derive(Clone, Copy)]
-pub struct Fade { from: f32, to: f32, t: f32 }
-
-impl Fade {
-    const DUR: f32 = 0.404;
-    const OMEGA: f32 = 22.854_984;
-    pub fn new(x: f32) -> Self { Fade { from: x, to: x, t: Self::DUR } }
-    pub fn value(&self) -> f32 {
-        let p = if self.t >= Self::DUR { 1.0 } else { let q = Self::OMEGA * self.t; 1.0 - (1.0 + q) * (-q).exp() };
-        self.from + (self.to - self.from) * p
-    }
-    /// Begins from the current value, like UIKit's "begin from current state".
-    pub fn set(&mut self, to: f32) { if to != self.to { self.from = self.value(); self.to = to; self.t = 0.0; } }
-    pub fn snap(&mut self, x: f32) { *self = Fade::new(x); }
-    pub fn step(&mut self, dt: f32) -> bool { let was = self.t < Self::DUR; self.t += dt; was }
-}
-
-/// Press growth of glass (Glasmio `navigationPressScale` with UIKit's lift points).
-pub fn press_scale(w: f32, h: f32, press: f32) -> f32 {
-    let (short, long) = (w.min(h), w.max(h));
-    let lift = if long < 120.0 { 16.0 } else { 16.0 - 12.0 * ((short - 44.0) / 116.0).clamp(0.0, 1.0) };
-    1.0 + lift * press / long.max(1.0)
-}
-
 #[derive(Default, Clone, Copy)]
 pub struct Scroll { pub y: f32, pub vel: f32, pub max: f32, pub dragging: bool }
 
@@ -258,14 +233,4 @@ impl Scroll {
     }
 }
 
-/// A solid control (buttons inside cards): darker while pressed.
-pub fn pill(d: &mut Draw, x: f32, y: f32, w: f32, h: f32, r: f32, c: u32, p: f32) {
-    d.rect(Layer::Under, x, y, w, h, r, mix(rgba(c, 1.0), rgba(0x000000, 1.0), 0.18 * p.clamp(0.0, 1.0)));
-}
-
 pub fn mix(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] { std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t) }
-
-/// Plain black, as iOS's dark system background.
-pub fn wallpaper(d: &mut Draw, w: f32, h: f32) {
-    d.rect(Layer::Scene, 0.0, 0.0, w, h, 0.0, rgba(BG, 1.0));
-}

@@ -1,15 +1,16 @@
-// Rounded rectangles, gradients, soft shadows and atlas glyphs (text and icons), one instanced quad each.
+// Rounded rectangles, gradients, soft shadows, pictures and atlas glyphs (text and icons), one instanced quad each.
 struct Globals { size: vec2<f32>, srgb: f32, scale: f32 };
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var atlas: texture_2d<f32>;
 @group(0) @binding(2) var samp: sampler;
+@group(0) @binding(3) var covers: texture_2d<f32>;
 
 struct Inst {
   @location(0) rect: vec4<f32>,    // x, y, w, h in pixels
   @location(1) uv: vec4<f32>,      // atlas u0, v0, u1, v1
   @location(2) color: vec4<f32>,   // straight alpha
   @location(3) color2: vec4<f32>,  // gradient end colour
-  @location(4) params: vec4<f32>,  // radius, kind, softness, border width
+  @location(4) params: vec4<f32>,  // radius, kind, softness (of a gradient: where it begins, 0 to 1), border width
 };
 
 struct VOut {
@@ -29,7 +30,7 @@ fn vs(@builtin(vertex_index) vi: u32, i: Inst) -> VOut {
   let c = corners[vi];
   // Shadows grow past their rectangle by their softness.
   var pad = 0.0;
-  if (i.params.y > 2.5) { pad = i.params.z * 2.0; }
+  if (i.params.y > 2.5 && i.params.y < 3.5) { pad = i.params.z * 2.0; }
   let p = i.rect.xy - vec2(pad) + c * (i.rect.zw + vec2(2.0 * pad));
   var o: VOut;
   let q = p;
@@ -60,13 +61,15 @@ fn fs(v: VOut) -> @location(0) vec4<f32> {
     let r = min(v.params.x, min(v.half.x, v.half.y));
     let d = sdbox(v.local, v.half, r);
     var a: f32;
-    if (kind > 2.5) {
+    if (kind > 2.5 && kind < 3.5) {
       a = 1.0 - smoothstep(-v.params.z, v.params.z, d);
     } else {
       a = clamp(0.5 - d, 0.0, 1.0);
     }
     var c = v.color;
-    if (kind > 1.5 && kind < 2.5) { c = mix(v.color, v.color2, clamp(v.t, 0.0, 1.0)); }
+    // Multiplied by the colour, so grey darkens a picture.
+    if (kind > 3.5) { c = vec4(textureSampleLevel(covers, samp, v.uv, 0.0).rgb * v.color.rgb, v.color.a); }
+    if (kind > 1.5 && kind < 2.5) { c = mix(v.color, v.color2, clamp((v.t - v.params.z) / (1.0 - v.params.z), 0.0, 1.0)); }
     if (v.params.w > 0.0) { a = a * clamp(0.5 + d + v.params.w, 0.0, 1.0); }
     col = vec4(c.rgb, c.a * a);
   }

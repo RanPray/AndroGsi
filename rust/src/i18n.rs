@@ -27,7 +27,7 @@ pub fn choose(i: usize) {
     crate::settings::set("language", if i == 0 { "" } else { LANGS[i - 1].tag });
     NOW.store(i.checked_sub(1).unwrap_or(PHONE.load(Relaxed)), Relaxed);
 }
-pub fn name() -> &'static str { if chosen() == 0 { text("As the phone") } else { LANGS[NOW.load(Relaxed)].name } }
+pub fn name() -> &'static str { if chosen() == 0 { text("Auto") } else { LANGS[NOW.load(Relaxed)].name } }
 
 fn lookup(t: &str) -> Option<&'static str> {
     let l = NOW.load(Relaxed);

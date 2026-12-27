@@ -1,9 +1,4 @@
-Checked again
 From the next start of the ROM
-No ROM yet
-Import a GSI
-ROM ready
-Waits for a ROM
 Running
 Starting
 Off
@@ -14,14 +9,9 @@ Checking
 Unpacking
 Cancel
 A GSI for ARM64 as .zip, .img.xz or .img, Android 14 or newer. Your phone's own system stays as it is.
-Imported and checked.
-Import zip
 Delete
-Device
-What a ROM needs, and what this phone has.
 Android ends an app that runs more than 32 programs, and a ROM runs over a hundred. Tap here, turn on "Disable child process restrictions" and come back.
 Android can pause the ROM while you use another app. Tap here to let AndroGsi run in the background.
-Check again
 Settings
 For the next start of the ROM.
 Auto
@@ -31,11 +21,8 @@ CPU cores
 Graphics
 Install an APK
 Delete this ROM
-APP
 Language
-Watch the start
 Share the log
-Back
 One zip with these logs in full is sent. None of your files are in it.
 Share
 Kernel
@@ -65,7 +52,6 @@ Delete this ROM?
 Its apps and data in AndroGsi go too. Your zip stays.
 Stop the ROM?
 What is not saved in it is lost, as when a battery is pulled out.
-Home
 Importing the ROM
 Not enough free storage
 This GSI is not for ARM64 phones. Pick the arm64 one.
@@ -88,3 +74,18 @@ Full CPU speed: no root
 Full CPU speed (root)
 The fast engine failed on this phone. The usual one is in use.
 This file only updates an older version. Pick the full firmware.
+Name of the ROM
+App
+Picture
+Keeps the CPU at its highest clock while a ROM runs. The phone gets warmer and the battery lasts shorter.
+Pick a file
+The log helps to find out why a ROM does not start.
+Pick a picture
+Import a ROM
+Use AndroGsi's picture
+Name and picture
+Speed
+Not imported
+Draw with the phone's GPU
+Ready
+Done
