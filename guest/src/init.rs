@@ -109,6 +109,18 @@ fn code_again() {
     }
 }
 
+/// GSIs often come with the first setup switched off, in a file that a later word cannot change: init reads one without that line.
+fn setup_shown() {
+    for (n, p) in ["/system/build.prop", "/system/system_ext/etc/build.prop", "/system/product/etc/build.prop", "/product/etc/build.prop"].iter().enumerate() {
+        let Ok(t) = fs::read(p) else { continue };
+        let kept: Vec<&[u8]> = t.split_inclusive(|b| *b == b'\n').filter(|l| !l.starts_with(b"ro.setupwizard.mode=")).collect();
+        let ours = format!("/dev/androgsi-props{n}");
+        if kept.concat().len() == t.len() { continue; }
+        let done = fs::write(&ours, kept.concat()).is_ok() && fs::set_permissions(&ours, fs::Permissions::from_mode(0o644)).is_ok() && mount(&ours, p, "", libc::MS_BIND, "");
+        say(&format!("the ROM's first setup, {p}: {}", if done { "shown" } else { "stays as it is" }));
+    }
+}
+
 fn main() {
     // What AOSP's first stage sets up (system/core/init/first_stage_init.cpp), in its order and with its permissions.
     unsafe { libc::umask(0); }
@@ -166,6 +178,7 @@ fn main() {
             if let Err(e) = std::process::Command::new("/vendor/bin/androgsi-agent").args(["harmony", if test { "test" } else { "" }]).spawn() { say(&format!("no helper: {e}")); }
         }
         let env = c(&format!("FIRST_STAGE_STARTED_AT={}", t.tv_sec as i64 * 1_000_000_000 + t.tv_nsec as i64));
+        if !fs::read_to_string("/proc/cmdline").is_ok_and(|l| l.contains("androgsi.setup=DISABLED")) { setup_shown(); }
         code_again();
         costs();
         say("the GSI's own init takes over");

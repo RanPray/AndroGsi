@@ -5,6 +5,8 @@ on early-init
     # A phone's kernel stands between this one and the CPU: what waits for a reply here has to wait longer.
     setprop ro.hw_timeout_multiplier ${ro.boot.hw_timeout_multiplier:-4}
     setprop ro.sf.lcd_density ${ro.boot.lcd_density:-320}
+    # Android's own way round a density that a ROM has for its maker's screen (vivo's: 640).
+    setprop qemu.sf.lcd_density ${ro.boot.lcd_density:-320}
     setprop ro.hardware.egl ${ro.boot.hardware.egl:-angle}
     setprop ro.hardware.vulkan ${ro.boot.hardware.vulkan:-pastel}
     setprop ro.hardware.gralloc minigbm
