@@ -41,7 +41,10 @@ fn fast() -> bool { std::env::var_os("ANDROGSI_ENGINE").is_none_or(|e| e == "fas
 /// The kernel's word that one of its CPUs does not come back.
 const STUCK: &str = "detected stalls on CPUs";
 /// What the ROM's SurfaceFlinger says it draws with.
-pub fn renderer() -> Option<String> { RENDERER.lock().unwrap().clone() }
+pub fn renderer() -> Option<String> {
+    // Without the ROM's own word, which a quiet log leaves out: with this card its OpenGL has nowhere else to go.
+    RENDERER.lock().unwrap().clone().or_else(|| androgpu::ACCELERATED.load(std::sync::atomic::Ordering::SeqCst).then(|| format!("virgl ({})", crate::virgl::NAME.lock().unwrap())))
+}
 
 fn look(l: &str) {
     if let Some(i) = MARKS.iter().rposition(|m| l.contains(m)).filter(|i| *i as u8 >= stage()) {

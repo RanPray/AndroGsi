@@ -49,6 +49,8 @@ ro.product.cpu.abilist32=
 ro.product.cpu.abilist64=arm64-v8a
 dalvik.vm.dex2oat64.enabled=true
 pm.dexopt.first-boot=skip
+dalvik.vm.dex2oat-threads=2
+dalvik.vm.background-dex2oat-threads=2
 P
 
 # Later programs in the place of the old, under the old names, which the policy knows, and with their own libraries.

@@ -13,6 +13,8 @@ pub enum State { Idle, Sending { name: String, done: u64, total: u64 }, Installi
 pub static STATE: Mutex<State> = Mutex::new(State::Idle);
 static HAP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static HELPER: Mutex<Option<(BufReader<TcpStream>, TcpStream)>> = Mutex::new(None);
+/// The same connection, for whoever cannot wait: HELPER stays locked for as long as an install takes.
+static LINE: Mutex<Option<TcpStream>> = Mutex::new(None);
 
 pub fn state() -> State { STATE.lock().unwrap().clone() }
 pub fn set(s: State) { *STATE.lock().unwrap() = s; crate::wake(); }
@@ -21,9 +23,11 @@ pub fn busy() -> bool { matches!(state(), State::Sending { .. } | State::Install
 pub fn kind() -> &'static str {
     if HAP.load(std::sync::atomic::Ordering::Relaxed) || crate::system::name().to_lowercase().contains("harmony") { "HAP" } else { "APK" }
 }
-/// The system has come far enough to take one.
-pub fn ready() -> bool { HELPER.lock().map(|h| h.is_some()).unwrap_or(false) }
-pub fn forget() { *HELPER.lock().unwrap() = None; SETUP.store(false, std::sync::atomic::Ordering::Relaxed); if busy() { set(State::Failed(msg!("The system is off.").into())); } }
+/// The system has come far enough to take one. The screen asks this for each picture.
+pub fn ready() -> bool { LINE.lock().unwrap().is_some() }
+/// Ends an install that is still going, too.
+fn hang_up() { if let Some(l) = LINE.lock().unwrap().take() { let _ = l.shutdown(std::net::Shutdown::Both); } }
+pub fn forget() { hang_up(); *HELPER.lock().unwrap() = None; SETUP.store(false, std::sync::atomic::Ordering::Relaxed); if busy() { set(State::Failed(msg!("The system is off.").into())); } }
 
 /// The router's side of the helper's connection. Both ends are ours: no other app gets in between.
 pub fn answer() -> io::Result<TcpStream> {
@@ -39,7 +43,7 @@ pub fn answer() -> io::Result<TcpStream> {
         if r.read_line(&mut l).is_ok() && l.starts_with("ready") {
             HAP.store(l.trim() == "ready hap", std::sync::atomic::Ordering::Relaxed);
             log::info!("the system takes {}s now", kind());
-            *HELPER.lock().unwrap() = Some((r, copy)); crate::wake(); }
+            let line = copy.try_clone().ok(); *HELPER.lock().unwrap() = Some((r, copy)); *LINE.lock().unwrap() = line; crate::wake(); }
     });
     Ok(near)
 }
@@ -53,7 +57,7 @@ pub fn battery(now: &str) {
     let Some((r, w)) = h.as_mut() else { return told.clear() };
     if *told == now { return; }
     let mut l = String::new();
-    if writeln!(w, "battery {now}").is_err() || !matches!(r.read_line(&mut l), Ok(1..)) { *h = None; return; }
+    if writeln!(w, "battery {now}").is_err() || !matches!(r.read_line(&mut l), Ok(1..)) { *h = None; hang_up(); return; }
     *told = now.into();
 }
 
@@ -66,7 +70,7 @@ fn ask<T>(what: &str, more: impl FnOnce(&str, &mut BufReader<TcpStream>) -> io::
     let (r, w) = h.as_mut()?;
     let mut l = String::new();
     let a = writeln!(w, "{what}").and_then(|_| r.read_line(&mut l)).and_then(|_| more(l.trim().strip_prefix("done ").ok_or(io::ErrorKind::InvalidData)?, r));
-    if let Err(e) = &a { log::warn!("the ROM's helper, {what}: {e}"); *h = None; }
+    if let Err(e) = &a { log::warn!("the ROM's helper, {what}: {e}"); *h = None; hang_up(); }
     a.ok()
 }
 /// Whether the ROM's first setup still waits; `skip` leaves it out.
@@ -104,7 +108,7 @@ pub fn install(mut f: File, name: String) {
         set(match r {
             Ok(a) if a.starts_with("done") => State::Done(name),
             Ok(a) => State::Failed(a.trim_start_matches("failed ").to_string()),
-            Err(_) => { *HELPER.lock().unwrap() = None; State::Failed(msg!("The system did not take the APK. Try again in a moment.").into()) }
+            Err(_) => { hang_up(); *HELPER.lock().unwrap() = None; State::Failed(msg!("The system did not take the APK. Try again in a moment.").into()) }
         });
     });
 }
@@ -114,6 +118,8 @@ fn send(mut f: File, head: &[u8], name: &str, total: u64) -> io::Result<String> 
     let (r, w) = h.as_mut().ok_or(io::ErrorKind::NotConnected)?;
     write!(w, "install {total}\n")?;
     w.write_all(head)?;
+    let start = std::time::Instant::now();
+    log::info!("{name}: {total} bytes go into the ROM");
     let (mut b, mut done) = (vec![0; 256 << 10], head.len() as u64);
     while done < total {
         let n = f.read(&mut b)?;
@@ -122,9 +128,31 @@ fn send(mut f: File, head: &[u8], name: &str, total: u64) -> io::Result<String> 
         done += n as u64;
         set(State::Sending { name: name.into(), done, total });
     }
+    log::info!("{name}: sent after {:.1} s", start.elapsed().as_secs_f32());
     set(State::Installing(name.into()));
     let mut l = String::new();
     if r.read_line(&mut l)? == 0 { return Err(io::ErrorKind::UnexpectedEof.into()); }
-    log::info!("{name}: {}", l.trim());
+    log::info!("{name}: {} after {:.1} s", l.trim(), start.elapsed().as_secs_f32());
     Ok(l.trim().into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn the_screen_does_not_wait_for_an_install() {
+        let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let near = TcpStream::connect(l.local_addr().unwrap()).unwrap();
+        *HELPER.lock().unwrap() = Some((BufReader::new(near.try_clone().unwrap()), near.try_clone().unwrap()));
+        *LINE.lock().unwrap() = Some(near);
+        let installing = std::thread::spawn(|| { let mut h = HELPER.lock().unwrap(); h.as_mut().unwrap().0.read_line(&mut String::new()).unwrap() });
+        while HELPER.try_lock().is_ok() { std::thread::yield_now(); }
+        let (t, r) = std::sync::mpsc::channel();
+        std::thread::spawn(move || t.send(ready()));
+        assert_eq!(r.recv_timeout(std::time::Duration::from_secs(5)), Ok(true));
+        // And turning the ROM off ends it.
+        forget();
+        assert_eq!(installing.join().unwrap(), 0);
+        assert!(!ready());
+    }
 }

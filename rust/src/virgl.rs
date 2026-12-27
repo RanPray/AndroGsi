@@ -55,6 +55,7 @@ api! { EglApi, "":
     eglGetCurrentContext() -> *mut c_void;
     eglMakeCurrent(*mut c_void, *mut c_void, *mut c_void, *mut c_void) -> u32;
     eglReleaseThread() -> u32;
+    eglGetProcAddress(*const c_char) -> *mut c_void;
 }
 
 /// OpenGL ES without a window. The phone's own; a library with Android's names can take its place.
@@ -112,6 +113,8 @@ api! { Api, "virgl_renderer_":
 
 /// `drawn`: 0 before the system's first commands, then one more for each picture shown.
 pub struct Virgl { api: Api, calls: Box<Callbacks>, drawn: Cell<u32> }
+/// What the phone's OpenGL ES calls its GPU.
+pub static NAME: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 /// The library is in use. The system before this one lets go of it on its own thread, a moment after its end.
 static TAKEN: AtomicBool = AtomicBool::new(false);
 
@@ -174,7 +177,13 @@ impl Virgl {
             let mut v = Virgl { api, calls: Box::new(Callbacks { version: 1, write_fence: fence, create, destroy, current, rest: [std::ptr::null_mut(); 4] }), drawn: Cell::new(0) };
             let r = (v.api.init)((&raw mut *v.calls).cast(), 0, &mut *v.calls);
             if r != 0 { log::error!("virgl: cannot start: {r}"); return None; }
-            log::info!("virgl: the system's OpenGL runs on the phone's GPU");
+            (v.api.force_ctx_0)();
+            let f = EGL.get().map_or(std::ptr::null_mut(), |e| (e.api.eglGetProcAddress)(c"glGetString".as_ptr()));
+            if !f.is_null() {
+                let t = std::mem::transmute::<*mut c_void, unsafe extern "C" fn(u32) -> *const c_char>(f)(0x1F01);
+                if !t.is_null() { *NAME.lock().unwrap() = std::ffi::CStr::from_ptr(t).to_string_lossy().into_owned(); }
+            }
+            log::info!("virgl: the system's OpenGL runs on the phone's GPU: {}", NAME.lock().unwrap());
             Some(v)
         }
     }

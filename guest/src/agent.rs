@@ -112,6 +112,22 @@ fn setup() {
     say("setup: over");
 }
 
+/// A dozen apps start behind the home screen, and Android leaves it to a phone's maker to hold them back: without this they take
+/// every processor from what is on the screen. The first processors are the phone's slow ones.
+fn screen_first() {
+    let n = std::thread::available_parallelism().map_or(1, |n| n.get());
+    if n < 4 { return; }
+    let first = |k: usize| if k == 1 { "0".into() } else { format!("0-{}", k - 1) };
+    for (group, k) in [("background", n / 4), ("restricted", n / 4), ("system-background", n / 2)] {
+        if let Err(e) = std::fs::write(format!("/dev/cpuset/{group}/cpus"), first(k)) { say(&format!("cpuset {group}: {e}")); }
+    }
+    // Of 1024: what the groups get of a processor that both want.
+    for (group, w) in [("background", "52"), ("system-background", "256")] { let _ = std::fs::write(format!("/dev/cpuctl/{group}/cpu.shares"), w); }
+    let read = |p: &str| std::fs::read_to_string(format!("/dev/{p}")).map_or("-".into(), |t| t.trim().to_string());
+    say(&format!("set apart: background {} (weight {}), system-background {}, foreground {}, top-app {} (weight {})", read("cpuset/background/cpus"), read("cpuctl/background/cpu.shares"),
+        read("cpuset/system-background/cpus"), read("cpuset/foreground/cpus"), read("cpuset/top-app/cpus"), read("cpuctl/top-app/cpu.shares")));
+}
+
 /// Fewer animations and no blur, for a slow phone: as long as the app asks for it. What the ROM's own settings say comes back after.
 fn light() {
     let (want, was) = (prop("ro.boot.androgsi.light") == "1", setting("global", "androgsi_light") == "1");
@@ -264,16 +280,18 @@ fn busiest() {
         }).collect()
     };
     let mut before = read();
+    // The first minute is the busiest one, and people do not wait for its end.
+    let mut first = true;
     loop {
-        std::thread::sleep(Duration::from_secs(60));
-        let now = read();
+        std::thread::sleep(Duration::from_secs(if first { 20 } else { 60 }));
+        let (now, wall) = (read(), if std::mem::take(&mut first) { 20 } else { 60 });
         let mut spent: Vec<(u64, &str, u32)> = now.iter().map(|(id, (name, t))| (t.saturating_sub(before.get(id).map_or(0, |b| b.1)), name.as_str(), *id)).collect();
         spent.sort_by(|a, b| b.cmp(a));
-        // A tick is a hundredth of a second, so 6000 are one processor for the minute.
-        let l: Vec<String> = spent.iter().take(8).map(|(t, name, _)| format!("{name} {}%", t / 60)).collect();
-        say(&format!("busy {}%: {}", spent.iter().map(|s| s.0).sum::<u64>() / 60, l.join(", ")));
+        // A tick is a hundredth of a second, so 100 are one processor for a second.
+        let l: Vec<String> = spent.iter().take(8).map(|(t, name, _)| format!("{name} {}%", t / wall)).collect();
+        say(&format!("busy {}%: {}", spent.iter().map(|s| s.0).sum::<u64>() / wall, l.join(", ")));
         // Which of its threads, over five seconds: the system's own processes have a hundred.
-        for (_, name, id) in spent.iter().filter(|s| s.0 / 60 >= 15).take(2) {
+        for (_, name, id) in spent.iter().filter(|s| s.0 / wall >= 15).take(2) {
             let threads = || -> std::collections::HashMap<std::ffi::OsString, (String, u64)> {
                 std::fs::read_dir(format!("/proc/{id}/task")).into_iter().flatten().flatten().filter_map(|e| {
                     let stat = std::fs::read_to_string(e.path().join("stat")).ok()?;
@@ -316,6 +334,7 @@ fn main() {
     }
     // XOS keeps init's own line of this off the console.
     say("stage home");
+    screen_first();
     // The phone's own lock turns the screen off; One UI minds only the second line. Bluetooth has no hardware behind it: off, and with a
     // name and an address, for which Android would turn it on at each start.
     for line in ["settings put global stay_on_while_plugged_in 15", "settings put system screen_off_timeout 2147483647",
@@ -345,7 +364,7 @@ fn main() {
             let sh = |line: &str| if let Ok(o) = Command::new("/system/bin/sh").args(["-c", line]).output() { String::from_utf8_lossy(&o.stdout).lines().for_each(say); };
             if prop("ro.hardware.egl") == "mesa" { sh("timeout 90 /vendor/bin/androgsi-yuv 2>&1 || echo yuv: WRONG: ended with $?"); }
             std::thread::sleep(Duration::from_secs(170));
-            sh("screencap -p /data/local/tmp/s.png; ls -l /data/local/tmp/s.png; dumpsys SurfaceFlinger | grep -iE 'refresh-rate|vsyncPeriod|fps|GLES|display color|CLIENT|DEVICE|frontend|1088|720x|ExternalTexture|Permanently' | cut -c1-200 | head -30; wm size; wm density; settings get global disable_window_blurs; settings get global window_animation_scale");
+            sh("for g in background restricted system-background foreground top-app; do echo \"group $g: cpus $(cat /dev/cpuset/$g/cpus), $(wc -l < /dev/cpuset/$g/tasks) threads, cpuctl $(wc -l < /dev/cpuctl/$g/tasks)\"; done; screencap -p /data/local/tmp/s.png; ls -l /data/local/tmp/s.png; dumpsys SurfaceFlinger | grep -iE 'refresh-rate|vsyncPeriod|fps|GLES|display color|CLIENT|DEVICE|frontend|1088|720x|ExternalTexture|Permanently' | cut -c1-200 | head -30; wm size; wm density; settings get global disable_window_blurs; settings get global window_animation_scale");
             sh("logcat -d -b system,main | grep -iE ' (Build|vintf|VintfObject) *[:(]|consistent' | head -8; timeout 20 vintf 2>&1 | grep -iE 'compat|error|missing|not ' | head -12");
             sh("dumpsys battery | grep -E 'level|status|powered'; dumpsys activity activities | grep -E 'ResumedActivity|Hist  #'; dumpsys power | grep -E 'mWakefulness='; settings get secure user_setup_complete; pm list packages -d; getprop | grep -iE 'blur|computility|visual|glass|flutter|ro.miui'");
         });
