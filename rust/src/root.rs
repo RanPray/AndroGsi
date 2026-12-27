@@ -8,7 +8,8 @@
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::Mutex;
-use std::time::Duration;
+use crate::{msg, tr};
+use std::time::{Duration, Instant};
 
 /// `$R` is "" on a phone, and a folder with a copy of the files in the test. The caps go to every place
 /// that can hold one: the governor's file, Xiaomi's (cpu_limits) and Qualcomm's (msm_performance). A
@@ -80,7 +81,7 @@ fn base() -> String { if cfg!(target_os = "android") { String::new() } else { cr
 /// "28.1:MAGISKSU" is Magisk.
 fn manager(version: &str) -> String {
     let v = version.trim();
-    match v.rsplit(':').next().unwrap_or_default() { "" => "Given".into(), "MAGISKSU" => "Magisk".into(), n => n.chars().take(16).collect() }
+    match v.rsplit(':').next().unwrap_or_default() { "" => "Root".into(), "MAGISKSU" => "Magisk".into(), n => n.chars().take(16).collect() }
 }
 
 /// Asks for root, unless it is there: the manager shows its question then. Waits for the answer.
@@ -108,6 +109,41 @@ fn ask(what: &str) -> Option<String> {
     let out = shell.as_mut()?.ask(what);
     if out.is_none() { *shell = None; *ACCESS.lock().unwrap() = Access::No; }
     out
+}
+
+/// What came of something the Root page did, to be shown once.
+static NEWS: Mutex<Option<String>> = Mutex::new(None);
+pub fn news() -> Option<String> { NEWS.lock().unwrap().take() }
+fn tell(s: String) { log::info!("root: {s}"); *NEWS.lock().unwrap() = Some(s); crate::wake(); }
+
+/// Android 12 and newer end an app's programs beyond 32: lifts that, as the switch in the developer options does.
+pub fn lift_limit() {
+    std::thread::spawn(|| {
+        ask("device_config set_sync_disabled_for_tests persistent; device_config put activity_manager max_phantom_processes 2147483647; settings put global settings_enable_monitor_phantom_procs false");
+        tell(if crate::androbios::process_limit() { msg!("Android kept its process limit") } else { msg!("Android lets the ROM run all its programs") }.into());
+    });
+}
+
+/// Ends the apps Android only keeps in memory, as its own memory cleaner does.
+pub fn close_apps() {
+    std::thread::spawn(|| {
+        let available = || std::fs::read_to_string("/proc/meminfo").unwrap_or_default().lines().find_map(|l| l.strip_prefix("MemAvailable:")?.split_whitespace().next()?.parse::<i64>().ok()).unwrap_or(0) / 1024;
+        let was = available();
+        if ask("am kill-all").is_none() { return; }
+        std::thread::sleep(Duration::from_secs(2));
+        tell(format!("{} {} MB", tr!("Background apps closed. Memory freed:"), (available() - was).max(0)));
+    });
+}
+
+/// For the page, read once a second: the CPU's limit and the battery.
+pub fn readings() -> (String, String) {
+    static LAST: Mutex<Option<(Instant, (String, String))>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap();
+    if let Some((t, r)) = &*last { if t.elapsed() < Duration::from_secs(1) { return r.clone(); } }
+    let cpu = limit_now(&base()).map_or("?".into(), |(now, top)| format!("{:.1} / {:.1} GHz", now as f32 / 1e6, top as f32 / 1e6));
+    let r = (cpu, format!("{:.1} °C", heat().0 as f32 / 10.0));
+    *last = Some((Instant::now(), r.clone()));
+    r
 }
 
 /// Of the fastest cores: the clock Android allows now, and the most they have (kHz).
@@ -138,38 +174,44 @@ fn share(tenths: i32) -> i32 { 100 - (tenths - 410).clamp(0, 40) }
 /// Android put this process in a group with fewer cores than the app in front has.
 fn held_back(cgroup: &str) -> bool { cgroup.lines().any(|l| l.contains(":cpuset:") && !l.ends_with(":/top-app")) }
 
-/// Whether Settings ask for it.
-pub fn wanted() -> bool { crate::settings::get("clock").is_some() }
+/// The clocks that the Root page asks for, the CPU's and the GPU's: 0 as Android has it, 1 no cap, 2 held at the top.
+pub fn wanted() -> (u32, u32) {
+    let of = |n: &str| match crate::settings::get(n).as_deref() { Some("max") => 2, Some(_) => 1, None => 0 };
+    (of("clock"), of("gpu_clock"))
+}
+const OFF: (u32, u32) = (0, 0);
 
 /// While the ROM's `kernel` runs: keeps what Settings ask for. Android cuts the clock again and again, so once a second.
 pub fn keep(kernel: i32) {
-    let (mut on, mut hot, mut n) = (false, false, 0u32);
+    let (mut on, mut hot, mut n) = (OFF, false, 0u32);
     while crate::machine::runs(kernel) {
         let (tenths, level) = heat();
         hot = too_hot(hot, tenths, level);
-        let mut want = wanted() && !hot;
-        if want && !matches!(access(), Access::Yes(_)) && !(access() == Access::Unknown && check_now()) { want = false; }
+        let mut want = if hot { OFF } else { wanted() };
+        if want != OFF && !matches!(access(), Access::Yes(_)) && !(access() == Access::Unknown && check_now()) { want = OFF; }
         if want != on {
-            if on { ask(if hot { "cool" } else { "undo" }); }
-            log::info!("root: full clocks {want}; battery {:.1} °C, heat {level} of 6; the CPU's limit {:?}", tenths as f32 / 10.0, limit_now(&base()));
+            if on != OFF { ask(if hot { "cool" } else { "undo" }); }
+            log::info!("root: CPU and GPU clocks {want:?}; battery {:.1} °C, heat {level} of 6; the CPU's limit {:?}", tenths as f32 / 10.0, limit_now(&base()));
             on = want;
         }
-        if on {
+        if on != OFF {
             let share = share(tenths);
-            let mut line = format!("cpu 1 {share}\ngpu 1\n");
+            let mut line = String::new();
+            if on.0 != 0 { line += &format!("cpu {} {share}\n", on.0); }
+            if on.1 != 0 { line += &format!("gpu {}\n", on.1); }
             // Behind other apps the whole of AndroGsi is held back, and stays so.
             if n % 10 == 0 && !std::fs::read_to_string("/proc/self/cgroup").is_ok_and(|g| held_back(&g)) {
                 let pids: Vec<String> = crate::speed::programs(kernel).into_iter()
                     .filter(|p| std::fs::read_to_string(format!("/proc/{p}/cgroup")).is_ok_and(|g| held_back(&g))).map(|p| p.to_string()).collect();
                 if !pids.is_empty() { log::info!("root: {} programs of the ROM were kept off some cores", pids.len()); line += &format!("front {}\n", pids.join(" ")); }
             }
-            if ask(&line).is_none() { log::info!("root: taken away"); on = false; }
+            if ask(&line).is_none() { log::info!("root: taken away"); on = OFF; }
             if n % 60 == 59 { log::info!("root: battery {:.1} °C, {share} % of the clock; the limit is {:?}", tenths as f32 / 10.0, limit_now(&base())); }
         }
         n += 1;
         std::thread::sleep(Duration::from_secs(1));
     }
-    if on { ask("undo"); }
+    if on != OFF { ask("undo"); }
 }
 
 #[cfg(test)]
@@ -240,7 +282,7 @@ mod tests {
 
     #[test]
     fn names() {
-        assert_eq!((manager("28.1:MAGISKSU\n"), manager("3.0.1:KernelSU"), manager("")), ("Magisk".into(), "KernelSU".into(), "Given".into()));
+        assert_eq!((manager("28.1:MAGISKSU\n"), manager("3.0.1:KernelSU"), manager("")), ("Magisk".into(), "KernelSU".into(), "Root".into()));
         assert!(held_back("5:cpuset:/background\n0::/uid_1\n") && !held_back("5:cpuset:/top-app\n0::/uid_1\n") && !held_back("0::/uid_1\n"));
     }
 }

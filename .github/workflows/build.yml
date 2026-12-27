@@ -216,18 +216,21 @@ jobs:
           (cd rust && cargo build --release); chmod +x programs/*
           if [ ${{ matrix.graphics }} = gpu ]; then sudo apt-get update -q > /dev/null; sudo apt-get install -y -q libepoxy-dev meson ninja-build libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri > /dev/null; gpu/build.sh programs here; fi
       - name: Import
+        env: {MESSAGE: "${{ github.event.head_commit.message }}"}
         run: |
           sudo sysctl -q vm.max_map_count=65530 # as on phones
           [ -z "${{ matrix.url }}" ] || curl -sSfL --retry 3 -o rom.zip "${{ matrix.url }}"
-          mkdir -p data out; [ ${{ matrix.graphics }} = gpu ] || echo gpu=off > data/settings; df -h . | tail -1; free -m | sed -n 2p; nproc
+          mkdir -p data out; [ ${{ matrix.graphics }} = gpu ] || echo gpu=off > data/settings
+          # [settings quality=low hz=90] in the message: as if chosen in the app.
+          grep -oP '(?<=\[settings )[^]]+' <<< "$MESSAGE" | tr ' ' '\n' >> data/settings || true; cat data/settings; df -h . | tail -1; free -m | sed -n 2p; nproc
           ANDROGSI_DATA=$PWD/data rust/target/release/androgsi-cli import rom.zip 2> /dev/null | tail -n 12
       - name: Boot
         env: {GH_TOKEN: "${{ github.token }}"}
         run: |
-          export ANDROGSI_DATA=$PWD/data ANDROGSI_KERNEL=$PWD/programs EGL_PLATFORM=surfaceless LD_LIBRARY_PATH=$PWD/programs ANDROGSI_ARGS="androgsi.test androidboot.androgsi.test=1${{ contains(github.event.head_commit.message, '[poison]') && ' page_poison=1' || '' }}" ANDROGSI_ENGINE=${{ contains(github.event.head_commit.message, '[usual]') && 'usual' || 'fast' }}
+          export ANDROGSI_DATA=$PWD/data ANDROGSI_KERNEL=$PWD/programs EGL_PLATFORM=surfaceless LD_LIBRARY_PATH=$PWD/programs ANDROGSI_ARGS="androgsi.test androidboot.androgsi.test=1${{ contains(github.event.head_commit.message, '[poison]') && ' page_poison=1' || '' }}${{ contains(github.event.head_commit.message, '[setup]') && '' || ' androidboot.androgsi.setup=DISABLED' }}" ANDROGSI_ENGINE=${{ contains(github.event.head_commit.message, '[usual]') && 'usual' || 'fast' }}
           curl -sSfL --retry 3 -o test.apk https://f-droid.org/F-Droid.apk
           boot() {
-            for o in ready "battery 57 3 0 312" "wait 60" "apk test.apk" "wait 30" "tap 477 1425" "wait 30" "key 143" "wait 3" ${{ matrix.rom == 'xos-17' && '"tap 580 1505" "wait 5"' || '' }} "swipe 360 1500 360 300" "wait 45" "key 172" "wait 45" $(seq 20) end; do case "$o" in [0-9]*) printf "swipe 360 1300 360 500\nwait 1\nswipe 360 500 360 1300\nwait 1\n";; *) echo "$o";; esac; done |
+            for o in ready "battery 57 3 0 312" "wait 60" "apk test.apk" "wait 30" "tap 477 1425" "wait 30" "key 143" "wait 3" ${{ matrix.rom == 'xos-17' && '"tap 580 1505" "wait 5"' || '' }} "swipe 360 1500 360 300" "wait 45" "key 172" "wait 45" $(seq 20) crashes end; do case "$o" in [0-9]*) printf "swipe 360 1300 360 500\nwait 1\nswipe 360 500 360 1300\nwait 1\n";; *) echo "$o";; esac; done |
               TZ=Asia/Jakarta timeout -s KILL 940 rust/target/release/androgsi-cli boot 900 "$1" > "$1/run.txt" 2>&1 || true
           }
           # First with the kernel of an older run (roms.json), on the same computer: they differ too much to compare two.
@@ -241,7 +244,7 @@ jobs:
           boot out; grep -q . stuck.txt && sleep 20; cat stuck.txt
           echo "====== the computer's kernel"; sudo dmesg | tail -n 25; free -m; df -h /dev/shm | tail -1
           grep -E '^(apk|picture|stuck|androgsi:|INFO speed)|androgsi: (stage|busy|compiled)|messages dropped|fresh code|code in pages|yuv: |Fatal signal' out/run.txt; ! grep -qE 'fresh code: FAILED|used before: FAILED|yuv: .*WRONG|virgl: cannot start|still holds the GPU' out/run.txt || BAD=1; echo ======
-          head -c 900000 out/run.txt; echo; echo ======; tail -n 150 out/run.txt; cp data/*.log out/
+          head -c 900000 out/run.txt; echo; echo ======; tail -n 150 out/run.txt; cp data/*.log data/crashes.txt out/ || true; ls -la out/crashes.txt
           echo; echo ====== system.log; tail -c 500000 out/system.log
           .github/pictures.sh out; [ -z "${BAD:-}" ]
       - uses: actions/upload-artifact@v4

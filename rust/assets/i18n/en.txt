@@ -13,7 +13,6 @@ Delete
 Android ends an app that runs more than 32 programs, and a ROM runs over a hundred. Tap here, turn on "Disable child process restrictions" and come back.
 Android can pause the ROM while you use another app. Tap here to let AndroGsi run in the background.
 Settings
-For the next start of the ROM.
 Auto
 All
 RAM for the ROM
@@ -23,8 +22,6 @@ Install an APK
 Delete this ROM
 Language
 Share the log
-One zip with these logs in full is sent. None of your files are in it.
-Share
 Kernel
 System
 Data
@@ -70,16 +67,12 @@ A ROM is running already
 This version of AndroGsi has no kernel
 This phone uses memory pages of 16 KB. A GSI needs a phone with 4 KB pages.
 This GSI is older than Android 14. AndroGsi starts Android 14 and newer.
-Full CPU speed: no root
-Full CPU speed (root)
 The fast engine failed on this phone. The usual one is in use.
 This file only updates an older version. Pick the full firmware.
 Name of the ROM
 App
 Picture
-Keeps the CPU at its highest clock while a ROM runs. The phone gets warmer and the battery lasts shorter.
 Pick a file
-The log helps to find out why a ROM does not start.
 Pick a picture
 Import a ROM
 Use AndroGsi's picture
@@ -89,3 +82,49 @@ Not imported
 Draw with the phone's GPU
 Ready
 Done
+Collecting the logs…
+Low
+Sharp
+Standard
+Small
+Large
+Normal
+Fewer animations, no blur
+Root
+CPU and GPU clocks, process limit
+Display
+Rendering quality
+Interface size
+Refresh rate
+A lower quality and refresh rate make a slow phone faster. For the next start of the ROM.
+While a ROM runs
+Frame rate
+Floating window
+The floating window keeps the ROM in view, and running, when you leave AndroGsi.
+One zip with all logs and the ROM's crash reports. None of your files are in it.
+As the phone
+Not given
+Asking…
+This phone has no root, or AndroGsi may not use it. Allow AndroGsi in Magisk, KernelSU or APatch, then check again. ROMs run without root too.
+Answer the question of your root manager.
+Root access
+Check again
+Full
+Max
+Fix lag
+CPU clock
+GPU clock
+Full takes away the cap that Android puts on the clock. Max also holds it at the top: more heat, less battery. Both only while a ROM runs. From 41 °C the clock steps down, and at 45 °C Android's own comes back.
+Memory and programs
+Lift it
+Lifted
+Close background apps
+Now
+CPU may run at
+Battery
+Skip it
+The ROM's first setup waits for you
+Android kept its process limit
+Android lets the ROM run all its programs
+Background apps closed. Memory freed:
+Still

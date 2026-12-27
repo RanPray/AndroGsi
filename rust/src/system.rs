@@ -185,15 +185,14 @@ fn copy(f: &File, r: &rom::Rom, file: &str, dir: &std::path::Path) -> io::Result
 mod tests {
     #[test]
     fn a_rom_gets_a_name() {
-        let d = std::env::temp_dir().join(format!("androgsi-name-{}", std::process::id()));
-        let _ = crate::DATA_DIR.set(d.clone());
         let rom = crate::data_dir().join("os/7");
         std::fs::create_dir_all(&rom).unwrap();
         std::fs::write(rom.join("about"), "name=Android 17\nfile=x\nro.build.version.release=17\n").unwrap();
         super::rename("7", "  My\nROM = 1 ").unwrap();
         super::rename("7", " \n ").unwrap();
         let all = super::installed();
-        assert_eq!((all[0].name.as_str(), all[0].version()), ("My ROM = 1", "17"));
-        std::fs::remove_dir_all(d).unwrap();
+        let o = all.iter().find(|o| o.dir == "7").unwrap();
+        assert_eq!((o.name.as_str(), o.version()), ("My ROM = 1", "17"));
+        super::remove("7");
     }
 }

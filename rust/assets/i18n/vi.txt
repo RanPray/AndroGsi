@@ -1,0 +1,130 @@
+Từ lần khởi động ROM tiếp theo
+Đang chạy
+Đang khởi động
+Tắt
+Mở
+Dừng
+Khởi động
+Đang kiểm tra
+Đang giải nén
+Hủy
+GSI cho ARM64 dạng .zip, .img.xz hoặc .img, Android 14 trở lên. Hệ thống gốc của điện thoại giữ nguyên.
+Xóa
+Android tắt ứng dụng chạy hơn 32 chương trình, còn một ROM chạy hơn một trăm. Chạm vào đây, bật "Disable child process restrictions" rồi quay lại.
+Android có thể tạm dừng ROM khi bạn dùng ứng dụng khác. Chạm vào đây để cho AndroGsi chạy nền.
+Cài đặt
+Tự động
+Tất cả
+RAM cho ROM
+Nhân CPU
+Đồ họa
+Cài APK
+Xóa ROM này
+Ngôn ngữ
+Chia sẻ nhật ký
+Nhân hệ thống
+Hệ thống
+Dữ liệu
+Android
+Hoạt ảnh khởi động
+Màn hình chính
+ROM đang tắt
+ROM đã dừng
+ROM đang chạy
+Đã tới màn hình chính
+chưa rõ
+Thoát
+Đang chuyển vào ROM
+ROM đang cài đặt
+Đã cài. Nằm trong danh sách ứng dụng của ROM.
+Chưa cài được
+ROM đã nhận được APK
+Chọn một APK ARM64 từ điện thoại này.
+ROM vẫn đang khởi động
+Có thể đưa APK vào khi ROM tới màn hình chính.
+Hãy khởi động ROM trước. APK được đưa vào ROM đang chạy.
+Đóng
+Chọn APK
+Xóa ROM này?
+Ứng dụng và dữ liệu của ROM trong AndroGsi cũng bị xóa. Tệp zip của bạn vẫn còn.
+Dừng ROM?
+Những gì chưa lưu sẽ mất, như khi tháo pin.
+Đang nhập ROM
+Không đủ dung lượng trống
+GSI này không dành cho điện thoại ARM64. Hãy chọn bản arm64.
+Bộ nhớ trả về nội dung khác với nội dung đã ghi. Hãy thử lại.
+Giới hạn tiến trình của Android
+Bật
+Dung lượng trống
+Không đọc được tệp này
+Hệ thống đang tắt.
+Tệp này không phải APK
+Hệ thống chưa nhận APK. Hãy thử lại sau giây lát.
+Tệp này không chứa GSI
+Tệp chưa đầy đủ. Hãy tải lại.
+Tệp bị hỏng. Hãy tải lại.
+Đã có một ROM đang chạy
+Phiên bản AndroGsi này không có nhân hệ thống
+Điện thoại này dùng trang bộ nhớ 16 KB. GSI cần điện thoại có trang 4 KB.
+GSI này cũ hơn Android 14. AndroGsi khởi động Android 14 trở lên.
+Bộ máy nhanh không chạy được trên điện thoại này. Đang dùng bộ máy thường.
+Tệp này chỉ cập nhật phiên bản cũ hơn. Hãy chọn firmware đầy đủ.
+Tên ROM
+Ứng dụng
+Hình ảnh
+Chọn tệp
+Chọn hình ảnh
+Nhập ROM
+Dùng hình của AndroGsi
+Tên và hình ảnh
+Tốc độ
+Chưa nhập được
+Vẽ bằng GPU của điện thoại
+Sẵn sàng
+Xong
+Đang thu thập nhật ký…
+Thấp
+Sắc nét
+Tiêu chuẩn
+Nhỏ
+Lớn
+Bình thường
+Ít hoạt ảnh hơn, không làm mờ
+Root
+Xung nhịp CPU và GPU, giới hạn tiến trình
+Hiển thị
+Chất lượng kết xuất
+Kích thước giao diện
+Tần số quét
+Chất lượng và tần số quét thấp hơn giúp điện thoại chậm chạy nhanh hơn. Áp dụng từ lần khởi động ROM tiếp theo.
+Khi ROM đang chạy
+Tốc độ khung hình
+Cửa sổ nổi
+Cửa sổ nổi giữ ROM luôn hiển thị và tiếp tục chạy khi bạn rời AndroGsi.
+Một tệp zip gồm mọi nhật ký và báo cáo sự cố của ROM. Không có tệp nào của bạn trong đó.
+Theo điện thoại
+Chưa được cấp
+Đang hỏi…
+Điện thoại này không có root, hoặc AndroGsi chưa được phép dùng. Hãy cho phép AndroGsi trong Magisk, KernelSU hoặc APatch rồi kiểm tra lại. ROM vẫn chạy khi không có root.
+Hãy trả lời câu hỏi của trình quản lý root.
+Quyền root
+Kiểm tra lại
+Đầy đủ
+Tối đa
+Khắc phục giật lag
+Xung nhịp CPU
+Xung nhịp GPU
+Đầy đủ gỡ giới hạn xung nhịp của Android. Tối đa còn giữ xung nhịp ở mức cao nhất: nóng hơn và tốn pin hơn. Cả hai chỉ có tác dụng khi ROM đang chạy. Từ 41 °C xung nhịp giảm dần, và ở 45 °C trở về mức của Android.
+Bộ nhớ và chương trình
+Gỡ bỏ
+Đã gỡ
+Đóng ứng dụng nền
+Hiện tại
+CPU có thể chạy ở
+Pin
+Bỏ qua
+Phần thiết lập ban đầu của ROM đang chờ bạn
+Android vẫn giữ giới hạn tiến trình
+Android cho ROM chạy mọi chương trình
+Đã đóng ứng dụng nền. Bộ nhớ được giải phóng:
+Đứng yên

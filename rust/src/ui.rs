@@ -10,12 +10,12 @@ use crate::{apk, cover, i18n, input, settings, tr};
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Action {
     None, Pick, Cancel, Open(usize), Edit(usize), Remove, Start, Resume, Play(usize), Hide, Stop, Sheet(Sheet), CloseSheet, PickApk, Name, Picture, NoPicture, Settings, Developer, Background,
-    Next(usize), Gpu(bool), Clock(bool), Language, Log, ShareLog, Back, Yes, No,
+    Next(usize), Gpu(bool), Toggle(&'static str), Languages, Language(usize), Root, RootCheck, RootBest, RootLimit, RootApps, SkipSetup, ShareLog, Back, Yes, No,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Sheet { Boot, Apk, Edit }
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Screen { Home, Page, Settings, Log, Rom }
+pub enum Screen { Home, Page, Settings, Languages, Root, Rom }
 #[derive(Clone, Copy, PartialEq)]
 enum Confirm { Remove, Stop }
 
@@ -39,7 +39,7 @@ pub struct Ui {
     /// Where Home's row of cards is, in cards.
     row: Spring,
     checks: Vec<Check>,
-    scroll: [Scroll; 5],
+    scroll: [Scroll; 6],
     hits: Vec<Hit>,
     touch: Option<Touch>,
     press: Spring,
@@ -56,18 +56,18 @@ pub struct Ui {
     time: f32,
     /// The size of the running ROM's screen.
     pub size: (u32, u32),
-    log: Vec<String>,
     /// What the last look saw, to act once when it changes.
     seen: (bool, u8, bool),
 }
 
 /// The settings that a tap moves on, and the values they can have; "" is how they come.
-const CHOICES: [(&str, &[&str]); 2] = [("ram", &["", "3", "4", "6", "8"]), ("cpus", &["", "2", "4", "6"])];
+const CHOICES: [(&str, &[&str]); 7] = [("ram", &["", "3", "4", "6", "8"]), ("cpus", &["", "2", "4", "6"]), ("quality", &["", "high", "low"]), ("interface", &["", "large", "small"]), ("hz", &["", "90", "120", "30"]),
+    ("clock", &["", "full", "max"]), ("gpu_clock", &["", "full", "max"])];
 
 pub fn gb(n: u64) -> String { format!("{:.1} GB", n as f64 / 1e9) }
 
-/// A row of a list. Value: its value stands under it in green. Switch: what a tap makes of it.
-enum Row { Value(&'static str, &'static str, String, Action), Switch(&'static str, &'static str, bool, Action), Danger(&'static str, &'static str, Action) }
+/// A row of a list. Value: its value stands under it in green. Pick: one of several, the chosen one with a sign.
+enum Row { Value(&'static str, &'static str, String, Action), Switch(&'static str, &'static str, bool, Action), Danger(&'static str, &'static str, Action), Pick(&'static str, bool, Action) }
 
 impl Ui {
     pub fn new() -> Self {
@@ -76,16 +76,16 @@ impl Ui {
         let chosen = oses.len().saturating_sub(1);
         Ui {
             w: 393.0, h: 852.0, top: 0.0, bottom: 0.0, gpu: String::new(), screen: Screen::Home, chosen, oses, running: String::new(), row: Spring::ios(chosen as f32, 0.9, 0.38), checks: vec![],
-            scroll: [Scroll::default(); 5], hits: vec![], touch: None, press: Spring::stiff(0.0, 0.8, 500.0), pressed: Action::None, trans: Spring::ios(1.0, 1.0, 0.3),
+            scroll: [Scroll::default(); 6], hits: vec![], touch: None, press: Spring::stiff(0.0, 0.8, 500.0), pressed: Action::None, trans: Spring::ios(1.0, 1.0, 0.3),
             sheet: Sheet::Boot, up: Spring::ios(0.0, 0.92, 0.4), confirm: None, asked: Confirm::Stop, dlg: Spring::ios(0.0, 1.0, 0.28),
-            toast: None, time: 0.0, size: (720, 1600), log: vec![], seen: (false, 0, false),
+            toast: None, time: 0.0, size: (720, 1600), seen: (false, 0, false),
         }
     }
 
     fn go(&mut self, s: Screen) {
         if s == self.screen { return; }
         #[cfg(target_os = "android")]
-        if (s == Screen::Rom) != (self.screen == Screen::Rom) { crate::android::immersive(s == Screen::Rom); }
+        if (s == Screen::Rom) != (self.screen == Screen::Rom) { crate::android::immersive(s == Screen::Rom, settings::get("float").is_some()); }
         // A page that is come back to stands where it was.
         if s as u8 > self.screen as u8 { self.scroll[s as usize] = Scroll::default(); }
         self.screen = s;
@@ -153,9 +153,10 @@ impl Ui {
         let mut moving = self.press.step(dt) | self.trans.step(dt) | self.up.step(dt) | self.dlg.step(dt);
         if self.touch.as_ref().is_none_or(|t| t.drag != Drag::Across) { moving |= self.row.step(dt); }
         for s in &mut self.scroll { moving |= s.step(dt); }
+        if let Some(t) = crate::root::news() { self.toast(i18n::translated(&t)); }
         if let Some((_, t)) = &mut self.toast { *t -= dt; if *t <= 0.0 { self.toast = None; } moving = true; }
         // The logo and the bar of the start move until there is a picture.
-        moving | (on && self.screen == Screen::Rom && !shown()) | (on && self.up.x > 0.0 && now.1 != machine::HOME)
+        moving | (self.screen == Screen::Root) | (on && self.screen == Screen::Rom && !shown()) | (on && self.up.x > 0.0 && now.1 != machine::HOME)
     }
 
     /// `phase`: 0 down, 1 move, 2 up.
@@ -269,9 +270,10 @@ impl Ui {
                 system::STATE.lock().unwrap().1 = os.name.clone();
                 // The phone's own shape, at a size that a CPU could draw too.
                 let long = (self.w.max(self.h) / self.w.min(self.h)).clamp(1.3, 2.6);
-                self.size = (720, (720.0 * long / 8.0) as u32 * 8);
+                let (short, density) = settings::screen();
+                self.size = (short, (short as f32 * long / 8.0) as u32 * 8);
                 self.time = 0.0;
-                match machine::start(&os.path(), &os.name, self.size, 320) {
+                match machine::start(&os.path(), &os.name, self.size, density) {
                     Ok(()) => { self.running = os.dir.clone(); self.go(Screen::Rom); self.open(Sheet::Boot); }
                     Err(e) => self.toast(i18n::translated(&e)),
                 }
@@ -294,15 +296,28 @@ impl Ui {
                 #[cfg(target_os = "android")]
                 crate::android::ask_background();
             }
-            Action::Next(i) => { let (name, all) = CHOICES[i]; settings::next(name, all); self.next_start(); }
+            Action::Next(i) => { let (name, all) = CHOICES[i]; settings::next(name, all); if i < 5 { self.next_start(); } }
             Action::Gpu(on) => { settings::set("gpu", if on { "" } else { "off" }); self.next_start(); }
-            Action::Clock(on) => { settings::set("clock", if on { "full" } else { "" }); if on { crate::root::check(); } }
-            Action::Language => i18n::choose((i18n::chosen() + 1) % (i18n::LANGS.len() + 1)),
-            Action::Log => { self.log = crate::logs::collect(&self.gpu); self.up.target = 0.0; self.go(Screen::Log); }
-            Action::Back => self.go(if self.screen == Screen::Log { Screen::Settings } else { Screen::Home }),
+            Action::Toggle(name) => { settings::set(name, if settings::get(name).is_none() { "on" } else { "" }); if name == "light" { self.next_start(); } }
+            Action::Languages => self.go(Screen::Languages),
+            Action::Language(i) => i18n::choose(i),
+            Action::Root => { if !matches!(crate::root::access(), crate::root::Access::Yes(_)) { crate::root::check(); } self.go(Screen::Root); }
+            Action::RootCheck => crate::root::check(),
+            Action::RootBest => { let (cpu, gpu) = crate::root::wanted(); for n in ["clock", "gpu_clock"] { settings::set(n, if cpu != 0 && gpu != 0 { "" } else { "full" }); } }
+            Action::RootLimit => crate::root::lift_limit(),
+            Action::RootApps => crate::root::close_apps(),
+            Action::SkipSetup => { std::thread::spawn(|| apk::setup(true)); self.act(Action::Resume); self.up.target = 0.0; }
+            Action::Back => self.go(if matches!(self.screen, Screen::Languages | Screen::Root) { Screen::Settings } else { Screen::Home }),
             Action::ShareLog => {
-                #[cfg(target_os = "android")]
-                crate::android::share_logs(&crate::logs::device(&self.gpu).join("\n"));
+                self.toast(tr!("Collecting the logs…"));
+                let device = crate::logs::device(&self.gpu).join("\n");
+                std::thread::spawn(move || {
+                    apk::crashes();
+                    #[cfg(target_os = "android")]
+                    crate::android::share_logs(&device);
+                    #[cfg(not(target_os = "android"))]
+                    println!("{device}");
+                });
             }
             Action::No => { self.confirm = None; self.dlg.target = 0.0; }
             Action::Yes => {
@@ -326,7 +341,8 @@ impl Ui {
             Screen::Home => self.home(d),
             Screen::Page => self.page(d),
             Screen::Settings => self.settings(d),
-            Screen::Log => self.log(d),
+            Screen::Languages => self.languages(d),
+            Screen::Root => self.root(d),
             Screen::Rom => self.rom(d),
         }
         d.alpha = 1.0;
@@ -552,26 +568,75 @@ impl Ui {
     fn settings(&mut self, d: &mut Draw) {
         let (x, w) = self.column();
         let y = self.begin();
+        let get = |n: &str| settings::get(n).unwrap_or_default();
         let ram = settings::number("ram").map_or(tr!("Auto").to_string(), |g| format!("{g} GB"));
         let cpus = settings::number("cpus").map_or(tr!("All").to_string(), |n| n.to_string());
         let gpu = settings::accelerated() && crate::virgl::offered();
-        let full = crate::root::wanted();
-        let y = self.group(d, x, y, w, "ROM", &[
+        let quality = format!("{} · {}p", match &get("quality")[..] { "low" => tr!("Low"), "high" => tr!("Sharp"), _ => tr!("Standard") }, settings::screen().0);
+        let size = match &get("interface")[..] { "small" => tr!("Small"), "large" => tr!("Large"), _ => tr!("Normal") };
+        let y = self.group(d, x, y, w, tr!("Speed"), &[
+            Row::Switch("play", tr!("Fewer animations, no blur"), !get("light").is_empty(), Action::Toggle("light")),
             Row::Value("memory-stick", tr!("RAM for the ROM"), ram, Action::Next(0)),
             Row::Value("cpu", tr!("CPU cores"), cpus, Action::Next(1)),
             Row::Switch("monitor-smartphone", tr!("Draw with the phone's GPU"), gpu, if crate::virgl::offered() { Action::Gpu(!gpu) } else { Action::None }),
-        ], tr!("For the next start of the ROM."));
-        let y = self.group(d, x, y, w, tr!("Speed"), &[
-            Row::Switch("gauge", if full && crate::root::access() == crate::root::Access::No { tr!("Full CPU speed: no root") } else { tr!("Full CPU speed (root)") }, full, Action::Clock(!full)),
-        ], tr!("Keeps the CPU at its highest clock while a ROM runs. The phone gets warmer and the battery lasts shorter."));
-        let lang = i18n::name().to_string();
+            Row::Value("shield-check", tr!("Root"), if crate::root::wanted() != (0, 0) { tr!("On") } else { tr!("CPU and GPU clocks, process limit") }.into(), Action::Root),
+        ], "");
+        let y = self.group(d, x, y, w, tr!("Display"), &[
+            Row::Value("image", tr!("Rendering quality"), quality, Action::Next(2)),
+            Row::Value("smartphone", tr!("Interface size"), size.into(), Action::Next(3)),
+            Row::Value("refresh-cw", tr!("Refresh rate"), format!("{} Hz", settings::hz()), Action::Next(4)),
+        ], tr!("A lower quality and refresh rate make a slow phone faster. For the next start of the ROM."));
+        let y = self.group(d, x, y, w, tr!("While a ROM runs"), &[
+            Row::Switch("gauge", tr!("Frame rate"), !get("fps").is_empty(), Action::Toggle("fps")),
+            Row::Switch("layers", tr!("Floating window"), !get("float").is_empty(), Action::Toggle("float")),
+        ], tr!("The floating window keeps the ROM in view, and running, when you leave AndroGsi."));
         let y = self.group(d, x, y, w, tr!("App"), &[
-            Row::Value("languages", tr!("Language"), lang, Action::Language),
-            Row::Value("scroll-text", tr!("Share the log"), String::new(), Action::Log),
-        ], tr!("The log helps to find out why a ROM does not start."));
+            Row::Value("languages", tr!("Language"), i18n::name().into(), Action::Languages),
+            Row::Value("scroll-text", tr!("Share the log"), String::new(), Action::ShareLog),
+        ], tr!("One zip with all logs and the ROM's crash reports. None of your files are in it."));
         d.text_center(Layer::Scene, self.w / 2.0, y + 4.0, 13.0, FontW::Medium, rgba(theme().muted, 1.0), &format!("AndroGsi {} · {} · GPL-3.0", crate::VERSION, crate::build()));
         self.end(y + 40.0, 0.0);
         self.title(d, tr!("Settings"));
+    }
+
+    fn languages(&mut self, d: &mut Draw) {
+        let (x, w) = self.column();
+        let y = self.begin();
+        let now = i18n::chosen();
+        let rows: Vec<Row> = std::iter::once(tr!("As the phone")).chain(i18n::LANGS.iter().map(|l| l.name)).enumerate().map(|(i, n)| Row::Pick(n, i == now, Action::Language(i))).collect();
+        let y = self.group(d, x, y, w, "", &rows, "");
+        self.end(y + 20.0, 0.0);
+        self.title(d, tr!("Language"));
+    }
+
+    /// All that needs root, after Androi's page of the same name.
+    fn root(&mut self, d: &mut Draw) {
+        use crate::root::{self, Access};
+        let (x, w) = self.column();
+        let y = self.begin();
+        let access = root::access();
+        let state = match &access { Access::Yes(name) => name.clone(), Access::No => tr!("Not given").into(), _ => tr!("Asking…").into() };
+        let yes = matches!(access, Access::Yes(_));
+        let why = if yes { "" } else if access == Access::No { tr!("This phone has no root, or AndroGsi may not use it. Allow AndroGsi in Magisk, KernelSU or APatch, then check again. ROMs run without root too.") } else { tr!("Answer the question of your root manager.") };
+        let mut y = self.group(d, x, y, w, "", &[Row::Value("shield-check", tr!("Root access"), state, Action::None), Row::Value("refresh-cw", tr!("Check again"), String::new(), Action::RootCheck)], why);
+        if yes {
+            let want = root::wanted();
+            let clock = |n: u32| [tr!("Auto"), tr!("Full"), tr!("Max")][n as usize].to_string();
+            y = self.group(d, x, y, w, tr!("Speed"), &[
+                Row::Switch("gauge", tr!("Fix lag"), want.0 != 0 && want.1 != 0, Action::RootBest),
+                Row::Value("cpu", tr!("CPU clock"), clock(want.0), Action::Next(5)),
+                Row::Value("monitor-smartphone", tr!("GPU clock"), clock(want.1), Action::Next(6)),
+            ], tr!("Full takes away the cap that Android puts on the clock. Max also holds it at the top: more heat, less battery. Both only while a ROM runs. From 41 °C the clock steps down, and at 45 °C Android's own comes back."));
+            let limit = androbios::process_limit();
+            y = self.group(d, x, y, w, tr!("Memory and programs"), &[
+                Row::Value("layers", tr!("Android's process limit"), if limit { tr!("Lift it") } else { tr!("Lifted") }.into(), if limit { Action::RootLimit } else { Action::None }),
+                Row::Value("memory-stick", tr!("Close background apps"), String::new(), Action::RootApps),
+            ], "");
+            let (cpu, battery) = root::readings();
+            y = self.group(d, x, y, w, tr!("Now"), &[Row::Value("cpu", tr!("CPU may run at"), cpu, Action::None), Row::Value("info", tr!("Battery"), battery, Action::None)], "");
+        }
+        self.end(y + 20.0, 0.0);
+        self.title(d, tr!("Root"));
     }
 
     /// A list in a card, with its title above and a word on it below.
@@ -583,10 +648,10 @@ impl Ui {
         self.card(d, x, y, w, rows.len() as f32 * H);
         for (i, r) in rows.iter().enumerate() {
             let ry = y + H * i as f32;
-            let (icon, t, a, c) = match r { Row::Value(i, t, _, a) => (*i, *t, *a, th.ink), Row::Switch(i, t, _, a) => (*i, *t, *a, th.ink), Row::Danger(i, t, a) => (*i, *t, *a, th.red) };
+            let (icon, t, a, c) = match r { Row::Value(i, t, _, a) => (*i, *t, *a, th.ink), Row::Switch(i, t, _, a) => (*i, *t, *a, th.ink), Row::Danger(i, t, a) => (*i, *t, *a, th.red), Row::Pick(t, on, a) => (if *on { "circle-check" } else { "" }, *t, *a, th.ink) };
             let p = self.down(a);
             if p > 0.01 { d.rect(Layer::Scene, x + 4.0, ry + 3.0, w - 8.0, H - 6.0, 22.0, rgba(0x808080, 0.18 * p)); }
-            d.icon(Layer::Scene, icon, x + 20.0, ry + 20.0, 22.0, rgba(if c == th.ink { th.icon } else { c }, 1.0));
+            if !icon.is_empty() { d.icon(Layer::Scene, icon, x + 20.0, ry + 20.0, 22.0, rgba(if matches!(r, Row::Pick(..)) { th.green } else if c == th.ink { th.icon } else { c }, 1.0)); }
             let (tx, tw) = (x + 58.0, w - 58.0 - if matches!(r, Row::Switch(..)) { 78.0 } else { 20.0 });
             let v = if let Row::Value(_, _, v, _) = r { v.as_str() } else { "" };
             d.fit(Layer::Scene, tx, ry + if v.is_empty() { 20.0 } else { 11.0 }, 17.0, FontW::Medium, rgba(c, 1.0), t, tw);
@@ -604,29 +669,6 @@ impl Ui {
         y + d.para(Layer::Scene, x + 16.0, y, 13.0, FontW::Medium, rgba(th.muted, 1.0), note, w - 32.0) + 26.0
     }
 
-    /// What will be sent is seen first.
-    fn log(&mut self, d: &mut Draw) {
-        let (x, w) = self.column();
-        let th = theme();
-        let mut ry = self.begin();
-        ry += d.para(Layer::Scene, x + 16.0, ry, 14.0, FontW::Medium, rgba(th.muted, 1.0), tr!("One zip with these logs in full is sent. None of your files are in it."), w - 32.0) + 16.0;
-        let cols = ((w - 32.0) / d.measure(8.5, FontW::Mono, "0")) as usize;
-        for l in &self.log {
-            // Long lines go on in the next row; only rows that show are drawn.
-            let c: Vec<char> = l.chars().collect();
-            for part in c.chunks(cols.max(1)).chain(c.is_empty().then_some(&[][..])) {
-                if ry > -20.0 && ry < self.h { d.text(Layer::Scene, x + 16.0, ry, 8.5, FontW::Mono, rgba(if l.starts_with("==") { th.green } else { th.ink }, 1.0), &part.iter().collect::<String>()); }
-                ry += 13.0;
-            }
-        }
-        self.end(ry, 96.0);
-        let foot = 104.0 + self.bottom;
-        d.grad(Layer::Scene, 0.0, self.h - foot, self.w, foot, 0.0, rgba(th.bg, 0.0), rgba(th.bg, 0.95));
-        let bw = (w - 60.0).min(340.0);
-        self.button(d, Layer::Scene, (self.w - bw) / 2.0, self.h - self.bottom - 74.0, bw, 56.0, tr!("Share"), "share-2", th.button, WHITE, Action::ShareLog);
-        self.title(d, tr!("Share the log"));
-    }
-
     /// The ROM's own screen on all of the phone; before its first picture, the logo, breathing.
     fn rom(&mut self, d: &mut Draw) {
         let on = machine::state() == State::On;
@@ -638,6 +680,17 @@ impl Ui {
             let y = if self.up.target > 0.0 { self.h - self.sheet_h() } else { self.h * 0.8 } / 2.0;
             d.logo(Layer::Scene, (self.w - s) / 2.0, y - s / 2.0, s);
         }
+        // As Androi shows it.
+        if settings::get("fps").is_some() && on && shown() {
+            let t = crate::speed::LINE.lock().unwrap().clone();
+            let tw = d.measure(11.0, FontW::Medium, &t);
+            if !t.is_empty() {
+                d.rect(Layer::Top, 24.0, self.h - 9.0 - 18.0, tw + 16.0, 18.0, 9.0, rgba(0x000000, 0.55));
+                d.text(Layer::Top, 32.0, self.h - 9.0 - 15.5, 11.0, FontW::Medium, rgba(WHITE, 1.0), &t);
+            }
+        }
+        // A floating window has no room for it, and takes no touch.
+        if self.w < 260.0 { return; }
         // The way to the sheet. It keeps to the edge, out of the way of the ROM's own buttons.
         if self.up.target > 0.0 { return; }
         let (w, h) = (22.0, 72.0);
@@ -732,7 +785,14 @@ impl Ui {
             if a > 0.0 { d.rect(Layer::Top, bx, y + 40.0, one, 5.0, 2.5, rgba(th.green, a)); }
         }
         let doing = names[(stage as usize).min(n - 1)];
-        d.fit(Layer::Top, x, y + 54.0, 14.0, FontW::Bold, rgba(th.ink, 1.0), &if stage == machine::HOME { tr!("Reached the home screen").to_string() } else { format!("{}/{n} · {doing}", (stage as usize + 1).min(n)) }, w);
+        let setup = on && apk::SETUP.load(std::sync::atomic::Ordering::Relaxed);
+        if setup {
+            let t = tr!("Skip it");
+            let tw = d.measure(14.0, FontW::Bold, t);
+            d.text(Layer::Top, x + w - tw, y + 54.0, 14.0, FontW::Bold, rgba(th.green, 1.0), t);
+            self.hit(x + w - tw - 14.0, y + 42.0, tw + 28.0, 38.0, Action::SkipSetup);
+        }
+        d.fit(Layer::Top, x, y + 54.0, 14.0, FontW::Bold, rgba(th.ink, 1.0), &if setup { tr!("The ROM's first setup waits for you").to_string() } else if stage == machine::HOME { tr!("Reached the home screen").to_string() } else { format!("{}/{n} · {doing}", (stage as usize + 1).min(n)) }, w);
         let gpu = machine::renderer().unwrap_or_else(|| tr!("not told yet").into());
         let soft = gpu.contains("SwiftShader") || gpu.contains("llvmpipe");
         d.fit(Layer::Top, x, y + 75.0, 13.0, FontW::Medium, rgba(if soft { th.amber } else { th.muted }, 1.0), &format!("{}: {gpu}", tr!("Graphics")), w);
@@ -758,7 +818,7 @@ impl Ui {
             self.sheet_buttons(d, x, by, w, &[(tr!("Stop"), "", Action::Stop), (apk::kind(), "package-plus", Action::Sheet(Sheet::Apk)), a]);
         } else {
             let start = if self.oses.get(self.chosen).is_none() { Action::None } else { Action::Start };
-            self.sheet_buttons(d, x, by, w, &[(tr!("Share the log"), "", Action::Log), (tr!("Start"), "play", start)]);
+            self.sheet_buttons(d, x, by, w, &[(tr!("Share the log"), "", Action::ShareLog), (tr!("Start"), "play", start)]);
         }
     }
 

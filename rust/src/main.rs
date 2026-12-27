@@ -34,12 +34,14 @@ fn boot(seconds: u64, out: &std::path::Path) {
     std::fs::create_dir_all(out).unwrap();
     let all = system::installed();
     let os = all.first().unwrap_or_else(|| fail("no ROM is imported"));
+    let (short, density) = androgsi::settings::screen();
+    let size = (short, short * 1600 / 720 / 8 * 8);
     // Stopped at once and started again, in one process: what the first start holds, the second must get.
-    machine::start(&os.path(), &os.name, (720, 1600), 320).unwrap_or_else(|e| fail(&e));
+    machine::start(&os.path(), &os.name, size, density).unwrap_or_else(|e| fail(&e));
     std::thread::sleep(std::time::Duration::from_secs(3));
     machine::stop();
     while machine::state() == machine::State::On { std::thread::sleep(std::time::Duration::from_millis(20)); }
-    machine::start(&os.path(), &os.name, (720, 1600), 320).unwrap_or_else(|e| fail(&e));
+    machine::start(&os.path(), &os.name, size, density).unwrap_or_else(|e| fail(&e));
     // Orders from the standard input, for a test: `tap 360 800`, `swipe 360 1500 360 300`, `key 28`, `apk file`, `ready` (until
     // APKs are taken), `wait 5` (seconds), `battery 57 3 0 312`, `end`.
     std::thread::spawn(|| for l in std::io::stdin().lines().map_while(Result::ok) { order(&l); });
@@ -77,7 +79,9 @@ fn order(l: &str) {
     let pause = |ms| std::thread::sleep(std::time::Duration::from_millis(ms));
     let press = |k: u16| { input::key(k, true); pause(30); input::key(k, false); pause(30); };
     let (what, rest) = l.split_once(' ').unwrap_or((l, ""));
-    let n: Vec<i32> = rest.split(' ').filter_map(|v| v.parse().ok()).collect();
+    let mut n: Vec<i32> = rest.split(' ').filter_map(|v| v.parse().ok()).collect();
+    // Places are told as on a screen of 720 by 1600.
+    if matches!(what, "tap" | "swipe") { for v in &mut n { *v = *v * androgsi::settings::screen().0 as i32 / 720; } }
     match what {
         "key" => for k in n { press(k as u16); },
         "tap" => { input::touch(1, 0, n[0], n[1]); pause(80); input::touch(1, 2, 0, 0); }
@@ -89,6 +93,7 @@ fn order(l: &str) {
         "ready" => while !apk::ready() { pause(500) },
         "apk" => { apk::install(std::fs::File::open(rest).unwrap(), rest.rsplit('/').next().unwrap().into()); while apk::busy() { pause(200) } println!("apk: {:?}", apk::state()); }
         "battery" => apk::battery(rest),
+        "crashes" => apk::crashes(),
         "end" => androgsi::machine::kill(),
         "wait" => pause(n[0] as u64 * 1000),
         _ => eprintln!("order: {l}"),
@@ -107,7 +112,8 @@ fn shot(screen: &str, out: &str, rest: &[&str]) {
         "page" => u.act(ui::Action::Open(u.chosen())),
         "edit" => u.act(ui::Action::Edit(u.chosen())),
         "settings" => u.act(ui::Action::Settings),
-        "log" => u.act(ui::Action::Log),
+        "languages" => { u.act(ui::Action::Settings); u.act(ui::Action::Languages); }
+        "root" => { androgsi::root::check_now(); u.act(ui::Action::Settings); u.act(ui::Action::Root); }
         "remove" => u.act(ui::Action::Remove),
         "apk" => { on(); apk::set(apk::State::Sending { name: "Aurora Store.apk".into(), done: 6_100_000, total: 9_400_000 }); u.act(ui::Action::Resume); u.act(ui::Action::Sheet(ui::Sheet::Apk)); }
         // The log in rest[1], and the picture of `boot` in rest[2] as the ROM's screen.

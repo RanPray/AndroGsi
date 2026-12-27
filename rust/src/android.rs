@@ -108,7 +108,8 @@ pub fn system_bar_insets() -> Option<(i32, i32)> {
 }
 
 /// The ROM's screen on all of the phone, which then stays on.
-pub fn immersive(on: bool) { call(jni_str!("immersive"), if on { "on" } else { "" }); }
+/// `float`: it goes into a small window when the app is left.
+pub fn immersive(on: bool, float: bool) { call(jni_str!("immersive"), if !on { "" } else if float { "float" } else { "on" }); }
 
 /// Touches and keys, as MainActivity hands them over on Android's own thread.
 pub enum Event { Touch(i32, i32, f32, f32), Key(i32, i32, bool) }

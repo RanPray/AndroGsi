@@ -1,0 +1,130 @@
+Desde el próximo inicio de la ROM
+En marcha
+Iniciando
+Desactivado
+Abrir
+Detener
+Iniciar
+Comprobando
+Descomprimiendo
+Cancelar
+Una GSI para ARM64 en .zip, .img.xz o .img, con Android 14 o posterior. El sistema de tu teléfono no se toca.
+Eliminar
+Android cierra las apps que ejecutan más de 32 programas, y una ROM ejecuta más de cien. Toca aquí, activa «Disable child process restrictions» y vuelve.
+Android puede pausar la ROM mientras usas otra app. Toca aquí para que AndroGsi funcione en segundo plano.
+Ajustes
+Automático
+Todos
+RAM para la ROM
+Núcleos de CPU
+Gráficos
+Instalar una APK
+Eliminar esta ROM
+Idioma
+Compartir el registro
+Kernel
+Sistema
+Datos
+Android
+Animación de inicio
+Pantalla de inicio
+La ROM está apagada
+La ROM se detuvo
+La ROM está en marcha
+Llegó a la pantalla de inicio
+aún no se sabe
+Salir
+Entrando en la ROM
+La ROM la está instalando
+Instalada. Está entre las apps de la ROM.
+No se instaló
+La ROM ya acepta APK
+Elige una APK ARM64 de este teléfono.
+La ROM todavía se está iniciando
+Las APK pueden entrar cuando llegue a la pantalla de inicio.
+Iníciala primero. Las APK entran en la ROM en marcha.
+Cerrar
+Elegir una APK
+¿Eliminar esta ROM?
+También se borran sus apps y datos en AndroGsi. Tu zip se conserva.
+¿Detener la ROM?
+Lo que no esté guardado en ella se pierde, como al quitar la batería.
+Importando la ROM
+No hay suficiente espacio libre
+Esta GSI no es para teléfonos ARM64. Elige la de arm64.
+El almacenamiento devolvió algo distinto de lo que se escribió. Inténtalo de nuevo.
+Límite de procesos de Android
+Activado
+Espacio libre
+No se puede leer este archivo
+El sistema está apagado.
+Este archivo no es una APK
+El sistema no aceptó la APK. Inténtalo de nuevo en un momento.
+Este archivo no contiene ninguna GSI
+El archivo está incompleto. Descárgalo de nuevo.
+El archivo está dañado. Descárgalo de nuevo.
+Ya hay una ROM en marcha
+Esta versión de AndroGsi no tiene kernel
+Este teléfono usa páginas de memoria de 16 KB. Una GSI necesita un teléfono con páginas de 4 KB.
+Esta GSI es anterior a Android 14. AndroGsi inicia Android 14 y posteriores.
+El motor rápido falló en este teléfono. Se usa el normal.
+Este archivo solo actualiza una versión anterior. Elige el firmware completo.
+Nombre de la ROM
+App
+Imagen
+Elegir un archivo
+Elegir una imagen
+Importar una ROM
+Usar la imagen de AndroGsi
+Nombre e imagen
+Velocidad
+No se importó
+Dibujar con la GPU del teléfono
+Lista
+Listo
+Reuniendo los registros…
+Baja
+Nítida
+Estándar
+Pequeña
+Grande
+Normal
+Menos animaciones, sin desenfoque
+Root
+Frecuencia de CPU y GPU, límite de procesos
+Pantalla
+Calidad de renderizado
+Tamaño de la interfaz
+Frecuencia de actualización
+Una calidad y una frecuencia más bajas aceleran un teléfono lento. Desde el próximo inicio de la ROM.
+Mientras la ROM está en marcha
+Fotogramas por segundo
+Ventana flotante
+La ventana flotante mantiene la ROM a la vista, y en marcha, cuando sales de AndroGsi.
+Un zip con todos los registros y los informes de fallos de la ROM. No contiene ningún archivo tuyo.
+Como el teléfono
+No concedido
+Preguntando…
+Este teléfono no tiene root, o AndroGsi no puede usarlo. Permite AndroGsi en Magisk, KernelSU o APatch y comprueba de nuevo. Las ROM también funcionan sin root.
+Responde a la pregunta de tu gestor de root.
+Acceso root
+Comprobar de nuevo
+Completa
+Máxima
+Corregir el lag
+Frecuencia de la CPU
+Frecuencia de la GPU
+Completa quita el tope que Android pone a la frecuencia. Máxima además la mantiene arriba: más calor y menos batería. Ambas solo mientras una ROM está en marcha. Desde 41 °C la frecuencia baja poco a poco, y a 45 °C vuelve la de Android.
+Memoria y programas
+Quitarlo
+Quitado
+Cerrar apps en segundo plano
+Ahora
+La CPU puede ir a
+Batería
+Omitir
+La configuración inicial de la ROM te espera
+Android mantuvo su límite de procesos
+Android deja que la ROM ejecute todos sus programas
+Apps en segundo plano cerradas. Memoria liberada:
+Quieta

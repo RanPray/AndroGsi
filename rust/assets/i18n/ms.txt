@@ -1,0 +1,130 @@
+Berkuat kuasa apabila ROM dihidupkan seterusnya
+Berjalan
+Menghidupkan
+Mati
+Buka
+Matikan
+Hidupkan
+Menyemak
+Membongkar
+Batal
+GSI ARM64 sebagai .zip, .img.xz atau .img, Android 14 atau lebih baharu. Sistem asal telefon anda tidak diubah.
+Padam
+Android menamatkan aplikasi yang menjalankan lebih daripada 32 program, sedangkan ROM menjalankan lebih seratus. Ketik di sini, hidupkan "Disable child process restrictions", kemudian kembali.
+Android boleh menjeda ROM semasa anda menggunakan aplikasi lain. Ketik di sini supaya AndroGsi boleh berjalan di latar belakang.
+Tetapan
+Auto
+Semua
+RAM untuk ROM
+Teras CPU
+Grafik
+Pasang APK
+Padam ROM ini
+Bahasa
+Kongsi log
+Kernel
+Sistem
+Data
+Android
+Animasi but
+Skrin utama
+ROM dimatikan
+ROM terhenti
+ROM sedang berjalan
+Sudah sampai ke skrin utama
+belum diketahui
+Keluar
+Sedang masuk ke ROM
+ROM sedang memasangnya
+Dipasang. Ada dalam senarai aplikasi ROM.
+Gagal dipasang
+ROM sedia menerima APK
+Pilih APK ARM64 daripada telefon ini.
+ROM masih dihidupkan
+APK boleh masuk selepas ROM sampai ke skrin utama.
+Hidupkan dahulu. APK masuk ke ROM yang sedang berjalan.
+Tutup
+Pilih APK
+Padam ROM ini?
+Aplikasi dan datanya dalam AndroGsi turut dipadam. Fail zip anda kekal.
+Matikan ROM?
+Apa yang belum disimpan di dalamnya akan hilang, seperti apabila bateri dicabut.
+Mengimport ROM
+Storan kosong tidak mencukupi
+GSI ini bukan untuk telefon ARM64. Pilih yang arm64.
+Kandungan yang disimpan berbeza daripada yang ditulis. Cuba lagi.
+Had proses Android
+Hidup
+Storan kosong
+Fail ini tidak dapat dibaca
+Sistem dimatikan.
+Fail ini bukan APK
+Sistem belum menerima APK itu. Cuba lagi sebentar.
+Fail ini tidak mengandungi GSI
+Fail tidak lengkap. Muat turun semula.
+Fail rosak. Muat turun semula.
+Sudah ada ROM yang berjalan
+Versi AndroGsi ini tiada kernel
+Telefon ini menggunakan halaman memori 16 KB. GSI memerlukan telefon dengan halaman 4 KB.
+GSI ini lebih lama daripada Android 14. AndroGsi menghidupkan Android 14 dan lebih baharu.
+Enjin pantas gagal pada telefon ini. Enjin biasa digunakan.
+Fail ini hanya mengemas kini versi lama. Pilih firmware penuh.
+Nama ROM
+Aplikasi
+Gambar
+Pilih fail
+Pilih gambar
+Import ROM
+Guna gambar AndroGsi
+Nama dan gambar
+Kelajuan
+Gagal diimport
+Lukis dengan GPU telefon
+Sedia
+Selesai
+Mengumpulkan log…
+Rendah
+Tajam
+Standard
+Kecil
+Besar
+Normal
+Kurang animasi, tanpa kabur
+Root
+Clock CPU dan GPU, had proses
+Paparan
+Kualiti render
+Saiz antara muka
+Kadar segar semula
+Kualiti dan kadar segar semula yang rendah melancarkan telefon yang perlahan. Berkuat kuasa apabila ROM dihidupkan seterusnya.
+Semasa ROM berjalan
+Kadar bingkai
+Tetingkap terapung
+Tetingkap terapung memastikan ROM kelihatan dan terus berjalan apabila anda keluar dari AndroGsi.
+Satu zip dengan semua log dan laporan ranap ROM. Tiada fail anda di dalamnya.
+Ikut telefon
+Tidak diberi
+Meminta izin…
+Telefon ini tiada root, atau AndroGsi tidak dibenarkan menggunakannya. Benarkan AndroGsi dalam Magisk, KernelSU atau APatch, kemudian semak lagi. ROM berjalan tanpa root juga.
+Jawab soalan daripada pengurus root anda.
+Akses root
+Semak lagi
+Penuh
+Maksimum
+Atasi lag
+Clock CPU
+Clock GPU
+Penuh membuang had clock daripada Android. Maksimum turut menahannya di paras tertinggi: lebih panas dan bateri lebih cepat habis. Kedua-duanya hanya semasa ROM berjalan. Dari 41 °C clock diturunkan sedikit demi sedikit, dan pada 45 °C kembali kepada Android.
+Memori dan program
+Buang had
+Sudah dibuang
+Tutup aplikasi latar belakang
+Sekarang
+CPU boleh berjalan pada
+Bateri
+Langkau
+Persediaan pertama ROM menunggu anda
+Android mengekalkan had prosesnya
+Android membenarkan ROM menjalankan semua programnya
+Aplikasi latar belakang ditutup. Memori dibebaskan:
+Pegun

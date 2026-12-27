@@ -43,6 +43,7 @@ pub struct Draw<'a> {
 
 impl<'a> Draw<'a> {
     pub fn new(atlas: &'a mut Atlas, s: f32) -> Self {
+        atlas.set_face(crate::i18n::face());
         Draw { f: Frame { clear: rgba(theme().bg, 1.0), ..Default::default() }, atlas, s, glyphs: Vec::new(), ox: 0.0, alpha: 1.0, top_alpha: 1.0 }
     }
     fn push(&mut self, l: Layer, mut q: Quad) {

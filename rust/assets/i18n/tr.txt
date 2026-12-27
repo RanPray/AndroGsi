@@ -1,0 +1,130 @@
+ROM'un bir sonraki başlangıcından itibaren
+Çalışıyor
+Başlatılıyor
+Kapalı
+Aç
+Durdur
+Başlat
+Denetleniyor
+Açılıyor
+İptal
+.zip, .img.xz veya .img biçiminde ARM64 GSI, Android 14 veya üstü. Telefonunun kendi sistemi olduğu gibi kalır.
+Sil
+Android, 32'den fazla program çalıştıran uygulamayı kapatır; bir ROM ise yüzden fazlasını çalıştırır. Buraya dokun, "Disable child process restrictions" seçeneğini aç ve geri dön.
+Başka bir uygulama kullanırken Android ROM'u duraklatabilir. AndroGsi'nin arka planda çalışması için buraya dokun.
+Ayarlar
+Otomatik
+Tümü
+ROM için RAM
+CPU çekirdekleri
+Grafik
+APK yükle
+Bu ROM'u sil
+Dil
+Günlüğü paylaş
+Çekirdek
+Sistem
+Veri
+Android
+Açılış animasyonu
+Ana ekran
+ROM kapalı
+ROM durdu
+ROM çalışıyor
+Ana ekrana ulaştı
+henüz bilinmiyor
+Çık
+ROM'a aktarılıyor
+ROM yüklüyor
+Yüklendi. ROM'un uygulamaları arasında.
+Yüklenmedi
+ROM artık APK alıyor
+Bu telefondan bir ARM64 APK seç.
+ROM hâlâ başlıyor
+Ana ekrana ulaşınca APK alabilir.
+Önce ROM'u başlat. APK'lar çalışan ROM'a girer.
+Kapat
+APK seç
+Bu ROM silinsin mi?
+AndroGsi'deki uygulamaları ve verileri de silinir. Zip dosyan kalır.
+ROM durdurulsun mu?
+İçinde kaydedilmemiş olanlar, pil çıkarılmış gibi kaybolur.
+ROM içe aktarılıyor
+Yeterli boş alan yok
+Bu GSI ARM64 telefonlar için değil. arm64 olanı seç.
+Depolama, yazılandan farklı bir şey geri verdi. Tekrar dene.
+Android'in işlem sınırı
+Açık
+Boş alan
+Bu dosya okunamıyor
+Sistem kapalı.
+Bu dosya bir APK değil
+Sistem APK'yı almadı. Birazdan tekrar dene.
+Bu dosyada GSI yok
+Dosya eksik. Yeniden indir.
+Dosya bozuk. Yeniden indir.
+Zaten çalışan bir ROM var
+Bu AndroGsi sürümünde çekirdek yok
+Bu telefon 16 KB bellek sayfaları kullanıyor. GSI için 4 KB sayfalı bir telefon gerekir.
+Bu GSI Android 14'ten eski. AndroGsi, Android 14 ve üstünü başlatır.
+Hızlı motor bu telefonda çalışmadı. Normal motor kullanılıyor.
+Bu dosya yalnızca eski bir sürümü günceller. Tam yazılımı seç.
+ROM'un adı
+Uygulama
+Resim
+Dosya seç
+Resim seç
+ROM içe aktar
+AndroGsi'nin resmini kullan
+Ad ve resim
+Hız
+İçe aktarılmadı
+Telefonun GPU'suyla çiz
+Hazır
+Bitti
+Günlükler toplanıyor…
+Düşük
+Keskin
+Standart
+Küçük
+Büyük
+Normal
+Daha az animasyon, bulanıklık yok
+Root
+CPU ve GPU hızları, işlem sınırı
+Görüntü
+İşleme kalitesi
+Arayüz boyutu
+Yenileme hızı
+Düşük kalite ve yenileme hızı yavaş bir telefonu hızlandırır. ROM'un bir sonraki başlangıcından itibaren.
+ROM çalışırken
+Kare hızı
+Kayan pencere
+Kayan pencere, AndroGsi'den çıktığında ROM'u görünür ve çalışır tutar.
+Tüm günlükleri ve ROM'un çökme raporlarını içeren tek bir zip. İçinde senin hiçbir dosyan yok.
+Telefondaki gibi
+Verilmedi
+Soruluyor…
+Bu telefonda root yok ya da AndroGsi onu kullanamıyor. Magisk, KernelSU veya APatch'te AndroGsi'ye izin ver, sonra yeniden denetle. ROM'lar root olmadan da çalışır.
+Root yöneticinin sorusunu yanıtla.
+Root erişimi
+Yeniden denetle
+Tam
+En yüksek
+Takılmayı gider
+CPU hızı
+GPU hızı
+Tam, Android'in hıza koyduğu sınırı kaldırır. En yüksek, hızı ayrıca en üstte tutar: daha çok ısı, daha az pil. İkisi de yalnızca ROM çalışırken geçerlidir. 41 °C'den sonra hız yavaş yavaş düşer, 45 °C'de Android'inki geri gelir.
+Bellek ve programlar
+Kaldır
+Kaldırıldı
+Arka plan uygulamalarını kapat
+Şimdi
+CPU'nun çalışabileceği hız
+Pil
+Atla
+ROM'un ilk kurulumu seni bekliyor
+Android işlem sınırını korudu
+Android, ROM'un tüm programlarını çalıştırmasına izin veriyor
+Arka plan uygulamaları kapatıldı. Boşalan bellek:
+Durağan

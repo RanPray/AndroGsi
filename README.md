@@ -11,9 +11,9 @@ It is the sibling of Androi, which does the same with iOS, and of AndroPC, which
 | Part | State |
 |---|---|
 | Import of a zip, with a checksum and a comparison of every byte | Works on the phone |
-| Screens, sheets, settings (English and Indonesian), Share the log | Work on the phone |
+| Screens, sheets, settings (15 languages), Share the log | Work on the phone |
 | The ROM's OpenGL on the phone's GPU | Works on the phone. The sheet of the start names what the ROM draws with |
-| Full CPU speed, for phones with root | Some phones hold their CPU back while a ROM runs. Settings can lift that; what the phone had comes back when the ROM stops or the phone gets hot. Not yet seen on a phone |
+| The Root page: the clocks of CPU and GPU, Android's process limit, background apps | Some phones hold their CPU back while a ROM runs. Settings can lift that; what the phone had comes back when the ROM stops or the phone gets hot. Not yet seen on a phone |
 | Install an APK into the ROM | Works on a computer |
 | Sound, camera, Bluetooth, phone calls, 32-bit apps | Not there |
 
@@ -25,7 +25,7 @@ It is the sibling of Androi, which does the same with iOS, and of AndroPC, which
 | OneUI 7 (Android 15) | Lock screen, on a computer. Its home screen is being worked on |
 | HyperOS 4 (Android 17) | Home screen, on a computer. Some icons stay empty |
 | XOS 17 (Android 17) | Home screen, on a computer. It may say once that the device has an internal problem; OK closes that |
-| HarmonyOS NEXT 5.1 | Lock screen, on a computer |
+| HarmonyOS NEXT 5.1 | Home screen, on a computer, drawn by the CPU. It refuses HAPs so far |
 
 ## What a zip has to hold
 
@@ -109,7 +109,7 @@ AndroGsi is GPL-3.0, see [LICENSE](LICENSE). Copyright (C) 2026 RanPray and the 
 
 | Part | From | Licence |
 |---|---|---|
-| App shell, drawing kit | [Androi](https://github.com/RanPray/Androi), the same author | GPL-3.0 |
+| App shell, drawing kit, the Root page | [Androi](https://github.com/RanPray/Androi), the same author | GPL-3.0 |
 | Look: the cards, lists, sheets and colours of the app | Drawn anew in Rust after the design of OneOS, Copyright 2026 The OneOS Authors. None of its code or pictures is here | Apache-2.0 |
 | Virtual devices, network, kernel build | AndroPC, the same author | GPL-3.0 |
 | Vendor side of the ROM | [Cuttlefish](https://source.android.com/docs/devices/cuttlefish) of the Android Open Source Project, the build named in `vendor/build.sh` | Apache-2.0 and others. Notices are in the APK, `assets/vendor-licenses.txt.gz` |

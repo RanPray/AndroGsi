@@ -136,7 +136,7 @@ fn run(os: &Path, name: &str, (w, h): (u32, u32), density: u32) -> io::Result<()
     log::info!("{}", crate::speed::phone());
 
     // Relative names: the path of a Unix socket has room for 107 letters, and Android's folders are deep.
-    vhost::serve(&dir.join("gpu"), Box::new(androgpu::Gpu::new(w, h, crate::virgl::usable())))?;
+    vhost::serve(&dir.join("gpu"), Box::new(androgpu::Gpu::new(w, h, crate::settings::hz(), crate::virgl::usable())))?;
     // Known before the ROM is told which driver to use: with the wrong one it shows nothing at all.
     let gpu = androgpu::ACCELERATED.load(std::sync::atomic::Ordering::SeqCst);
     vhost::serve(&dir.join("touch"), Box::new(input::Input::new(input::Kind::Touch, (w, h))?))?;
@@ -165,7 +165,8 @@ fn run(os: &Path, name: &str, (w, h): (u32, u32), density: u32) -> io::Result<()
         .args(["androidboot.hardware=androgsi", "androidboot.force_normal_boot=1", "androidboot.selinux=permissive", "androidboot.verifiedbootstate=orange"])
         .args([&format!("androidboot.androgsi.timezone={}", timezone()), "androidboot.serialno=ANDROGSI", "androidboot.slot_suffix=",
             // No sound card yet: the audio service plays into nothing instead of looking for one.
-            "androidboot.audio.tinyalsa.ignore_output=true", "androidboot.audio.tinyalsa.simulate_input=true", &format!("androidboot.lcd_density={density}")])
+            "androidboot.audio.tinyalsa.ignore_output=true", "androidboot.audio.tinyalsa.simulate_input=true", &format!("androidboot.lcd_density={density}"),
+            &format!("androidboot.androgsi.light={}", crate::settings::get("light").is_some() as u8)])
         .args(if gpu { ["androidboot.hardware.egl=mesa", "androidboot.opengles.version=196610"] } else { ["androidboot.hardware.egl=angle", "androidboot.opengles.version=196609"] })
         .args(fast.then_some("inplace=on"))
         .args(std::env::var("ANDROGSI_ARGS").unwrap_or_default().split_whitespace())
@@ -194,6 +195,8 @@ fn run(os: &Path, name: &str, (w, h): (u32, u32), density: u32) -> io::Result<()
             last = std::time::Instant::now();
             #[cfg(target_os = "android")]
             crate::apk::battery(&crate::android::battery());
+            crate::apk::look();
+            crate::speed::tell();
             if let Some(l) = speed.line() { log::info!("{l}"); }
         }
     });

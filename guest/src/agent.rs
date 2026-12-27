@@ -43,9 +43,75 @@ fn serve(s: TcpStream, hap: bool) -> std::io::Result<()> {
                 }
                 writeln!(w, "done")?;
             }
+            // 1 leaves the ROM's first setup out; the answer says whether it still waits.
+            (Some("setup"), Some(n)) => {
+                if n == 1 { skip_setup("asked for"); }
+                writeln!(w, "done {}", if !hap && in_setup() { "waits" } else { "over" })?;
+            }
+            // What the ROM wrote about programs that ended: the bytes that follow, and they.
+            (Some("crashes"), _) => {
+                let t = crashes(hap);
+                writeln!(w, "done {}", t.len())?;
+                w.write_all(&t)?;
+            }
             _ => writeln!(w, "failed unknown request")?,
         }
     }
+}
+
+/// The newest reports of crashes, each its last 256 KB, and Android's list of them. Packed ones are left out.
+fn crashes(hap: bool) -> Vec<u8> {
+    let folders: &[&str] = if hap { &["/data/log/faultlog/faultlogger"] } else { &["/data/tombstones", "/data/anr", "/data/system/dropbox"] };
+    let mut files: Vec<_> = folders.iter().filter_map(|d| std::fs::read_dir(d).ok()).flatten().flatten().map(|e| e.path())
+        .filter(|p| { let n = p.to_string_lossy(); !n.ends_with(".pb") && !n.ends_with(".gz") && (!n.contains("/dropbox/") || ["crash", "anr", "wtf", "watchdog", "tombstone", "restart"].iter().any(|k| n.to_lowercase().contains(k))) })
+        .filter_map(|p| Some((std::fs::metadata(&p).ok()?.modified().ok()?, p))).collect();
+    files.sort();
+    let mut out = vec![];
+    for (_, p) in files.iter().rev().take(24) {
+        let Ok(b) = std::fs::read(p) else { continue };
+        out.extend(format!("\n== {} ==\n", p.display()).bytes());
+        out.extend(&b[b.len().saturating_sub(256 << 10)..]);
+    }
+    if !hap { if let Ok(o) = Command::new("/system/bin/logcat").args(["-d", "-b", "crash", "-t", "4000"]).output() { out.extend(b"\n== crash ==\n"); out.extend(o.stdout); } }
+    out
+}
+
+/// The program that shows the ROM's first setup, if it has one.
+fn setup_app() -> String { package("android.intent.category.SETUP_WIZARD") }
+fn package(category: &str) -> String {
+    let o = Command::new("/system/bin/cmd").args(["package", "resolve-activity", "--brief", "-a", "android.intent.action.MAIN", "-c", category]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    o.lines().last().and_then(|l| l.split_once('/')).map_or(String::new(), |l| l.0.trim().into())
+}
+fn setting(table: &str, name: &str) -> String { run("/system/bin/settings", &["get", table, name]) }
+fn in_setup() -> bool { setting("secure", "user_setup_complete") != "1" && prop("ro.setupwizard.mode") != "DISABLED" && !setup_app().is_empty() }
+fn skip_setup(why: &str) {
+    let app = setup_app();
+    say(&format!("setup: left out, {why}: {app}"));
+    cmd("settings put secure user_setup_complete 1");
+    cmd("settings put global device_provisioned 1");
+    if !app.is_empty() { cmd(&format!("package disable-user --user 0 {app}")); }
+    cmd("input keyevent 3");
+}
+/// A setup that ends again and again never comes to the home screen: after the third time it is left out.
+fn setup() {
+    let app = setup_app();
+    say(&format!("setup: {app}, mode {}, done {}", prop("ro.setupwizard.mode"), setting("secure", "user_setup_complete")));
+    while in_setup() {
+        std::thread::sleep(Duration::from_secs(10));
+        let log = Command::new("/system/bin/logcat").args(["-d", "-b", "crash"]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+        if log.lines().filter(|l| l.contains(&format!("Process: {app},")) || l.contains(&format!(">>> {app} <<<"))).count() >= 3 { return skip_setup("it ended three times"); }
+    }
+    say("setup: over");
+}
+
+/// Fewer animations and no blur, for a slow phone: as long as the app asks for it. What the ROM's own settings say comes back after.
+fn light() {
+    let (want, was) = (prop("ro.boot.androgsi.light") == "1", setting("global", "androgsi_light") == "1");
+    if want == was { return; }
+    let scale = if want { "0.5" } else { "1" };
+    for n in ["window_animation_scale", "transition_animation_scale", "animator_duration_scale"] { cmd(&format!("settings put global {n} {scale}")); }
+    cmd(&format!("settings put global disable_window_blurs {}", want as u8));
+    cmd(&format!("settings put global androgsi_light {}", want as u8));
 }
 
 /// Android's count of the memory that programs use on the GPU, empty. A tracing program fills it on a phone, which this kernel cannot
@@ -91,7 +157,7 @@ fn harmony() -> ! {
             // The way of a HAP, with one that has its maker's signature.
             sh("cp $(ls /system/app/Calculator/*.hap | head -1) /data/local/tmp/t.hap; chmod 644 /data/local/tmp/t.hap; ls -l /data/local/tmp/t.hap");
             say(&format!("test: hap: {:?}", Command::new("/system/bin/bm").args(["install", "-r", "-p", "/data/local/tmp/t.hap"]).uid(2000).gid(2000).output().map(|o| String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).to_string())));
-            sh("hilog -x | grep -iE 'BMSInstall|BundleInstall|InstalldO|HapVerif|CodeSign|verity|Installd' | tail -40 | cut -c1-300");
+            sh("hilog -x | grep -E 'C0112|C02F0|C01117' | tail -70 | cut -c1-300");
             std::thread::sleep(Duration::from_secs(15));
             sh("timeout 30 uitest dumpLayout -p /data/local/tmp/k.json; grep -oE '\"(text|id|type|bundleName)\":\"[^\"]+\"' /data/local/tmp/k.json | sort | uniq -c | sort -rn | head -40; timeout 20 uitest uiInput swipe 360 1500 360 300 2000; sleep 8; hilog -x | grep -iE 'screenlock|unlock' | tail -40 | cut -c1-300");
             std::thread::sleep(Duration::from_secs(100));
@@ -149,8 +215,7 @@ fn watch() {
 fn compile() {
     let cmd = |a: &[&str]| Command::new("/system/bin/cmd").args(a).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
     std::thread::sleep(Duration::from_secs(60));
-    let home = cmd(&["package", "resolve-activity", "--brief", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME"]);
-    let home = home.lines().last().and_then(|l| l.split_once('/')).map_or("", |l| l.0);
+    let home = &package("android.intent.category.HOME")[..];
     for app in ["com.android.systemui", home, "com.android.settings"] {
         if app.is_empty() { continue; }
         let began = std::time::Instant::now();
@@ -217,8 +282,8 @@ fn main() {
         "package disable-user --user 0 com.sec.android.sdhms"] {
         cmd(line);
     }
-    // Samsung's first-start pages stop halfway, over a black home screen, when Google's are off (ro.setupwizard.mode): leave them out too.
-    if cmd("package disable-user --user 0 com.sec.android.app.SecSetupWizard") {
+    // Samsung's first-start pages stop halfway, over a black home screen, when Google's are off: leave them out too.
+    if prop("ro.setupwizard.mode") == "DISABLED" && cmd("package disable-user --user 0 com.sec.android.app.SecSetupWizard") {
         cmd("settings put secure user_setup_complete 1");
         cmd("settings put global device_provisioned 1");
     }
@@ -230,12 +295,15 @@ fn main() {
     // What went dark meanwhile has no button here.
     cmd("input keyevent 224");
     timezone();
+    light();
+    std::thread::spawn(setup);
     // For the test: videos on the graphics card (vendor/yuv.c), and what is on the screen after its swipe.
     if prop("ro.boot.androgsi.test") == "1" {
         std::thread::spawn(|| {
             let sh = |line: &str| if let Ok(o) = Command::new("/system/bin/sh").args(["-c", line]).output() { String::from_utf8_lossy(&o.stdout).lines().for_each(say); };
             if prop("ro.hardware.egl") == "mesa" { sh("timeout 90 /vendor/bin/androgsi-yuv 2>&1 || echo yuv: WRONG: ended with $?"); }
             std::thread::sleep(Duration::from_secs(170));
+            sh("dumpsys SurfaceFlinger | grep -iE 'refresh-rate|vsyncPeriod|fps' | head -4; wm size; wm density; settings get global disable_window_blurs; settings get global window_animation_scale");
             sh("logcat -d -b system,main | grep -iE ' (Build|vintf|VintfObject) *[:(]|consistent' | head -8; timeout 20 vintf 2>&1 | grep -iE 'compat|error|missing|not ' | head -12");
             sh("dumpsys battery | grep -E 'level|status|powered'; dumpsys activity activities | grep -E 'ResumedActivity|Hist  #'; dumpsys power | grep -E 'mWakefulness='; settings get secure user_setup_complete; pm list packages -d; getprop | grep -iE 'blur|computility|visual|glass|flutter|ro.miui'");
         });

@@ -20,7 +20,7 @@ public class MainActivity extends NativeActivity {
     private static final int PICK = 7;
     private volatile String picked;
     private String kind = "";
-    private boolean full;
+    private boolean full, floats;
 
     static { System.loadLibrary("androgsi"); }
     private static native void touch(int id, int phase, float x, float y);
@@ -54,13 +54,25 @@ public class MainActivity extends NativeActivity {
         return true;
     }
 
-    /** The ROM's screen on all of the phone, which then stays on. */
+    /** The ROM's screen on all of the phone, which then stays on. "float": also in a small window once the app is left. */
     public void immersive(String on) {
         runOnUiThread(() -> {
             full = !on.isEmpty();
+            floats = on.equals("float");
             getWindow().setFlags(full ? WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON : 0, WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             bars();
         });
+    }
+
+    /** Home, while a ROM shows: a small window in the shape of the screen, which Android allows up to 2.39 to 1. */
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (!full || !floats || !getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) return;
+        View v = getWindow().getDecorView();
+        int w = Math.max(1, v.getWidth()), h = Math.min(v.getHeight(), w * 238 / 100);
+        try { enterPictureInPictureMode(new android.app.PictureInPictureParams.Builder().setAspectRatio(new android.util.Rational(w, Math.max(h, w))).build()); }
+        catch (RuntimeException e) { android.util.Log.w("AndroGsi", "floating window", e); } // the user can forbid it
     }
 
     @SuppressWarnings("deprecation")

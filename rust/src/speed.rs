@@ -1,5 +1,6 @@
 //! How fast the ROM runs, measured while it does: a line every 10 seconds in the app's log, which Share the log takes along.
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::{Relaxed, SeqCst}};
+use std::sync::Mutex;
 use std::time::Instant;
 
 /// How often something was done, and the microseconds it took.
@@ -21,6 +22,26 @@ pub static SEND: Count = Count::new();
 pub static PICTURE: Count = Count::new();
 /// The app's own part: pictures handed to its window.
 pub static WINDOW: Count = Count::new();
+
+/// The ROM's pictures that reached its screen, for the line over it.
+pub static SHOWN: AtomicU32 = AtomicU32::new(0);
+pub static LINE: Mutex<String> = Mutex::new(String::new());
+/// Called once a second while a ROM runs.
+pub fn tell() {
+    static BEFORE: Mutex<Option<Instant>> = Mutex::new(None);
+    let n = SHOWN.swap(0, Relaxed);
+    let s = BEFORE.lock().unwrap().replace(Instant::now()).map_or(1., |t| t.elapsed().as_secs_f32());
+    if crate::settings::get("fps").is_none() { return; }
+    // "virgl (Adreno (TM) 825)" is the phone's own.
+    let by = crate::machine::renderer().unwrap_or_default();
+    let by = by.strip_prefix("virgl (").map_or("CPU".into(), |g| g.trim_end_matches(')').replace(" (TM)", ""));
+    *LINE.lock().unwrap() = meter(n, s, &by);
+    crate::wake();
+}
+/// That line for `n` pictures in `s` seconds. The ROM draws only what changes: a still screen has no rate. As Androi's.
+pub fn meter(n: u32, s: f32, driver: &str) -> String {
+    if n == 0 { format!("{} · {driver}", crate::tr!("Still")) } else { format!("{} FPS · {driver}", (n as f32 / s).round()) }
+}
 
 /// Processor time so far, in ticks: the parent, id and time of a line of /proc/*/stat, with that of its ended children.
 fn ticks(stat: &str) -> Option<(i32, i32, u64)> {

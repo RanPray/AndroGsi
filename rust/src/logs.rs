@@ -48,17 +48,3 @@ pub fn device(gpu: &str) -> Vec<String> {
     if !import.is_empty() { out.extend([String::new(), "== import ==".into()]); out.extend_from_slice(&import); }
     out
 }
-
-/// What Share the log shows: that text and the end of each log. The ZIP holds the logs in full. No file of the user's is in it.
-pub fn collect(gpu: &str) -> Vec<String> {
-    let mut out = device(gpu);
-    let file = |n: &str| std::fs::read(crate::data_dir().join(n)).map(|b| String::from_utf8_lossy(&b).lines().map(String::from).collect()).unwrap_or_default();
-    let parts: [(&str, Vec<String>); 4] = [("console.log", file("console.log")), ("system.log", file("system.log")), ("androgsi.log", file("androgsi.log")), ("androgsi.prev.log", file("androgsi.prev.log"))];
-    for (name, lines) in parts {
-        if lines.is_empty() { continue; }
-        out.push(String::new());
-        out.push(format!("== {name} =="));
-        out.extend_from_slice(&lines[lines.len().saturating_sub(1200)..]);
-    }
-    out
-}

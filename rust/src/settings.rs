@@ -38,11 +38,21 @@ pub fn cpus() -> u64 {
     let all = std::thread::available_parallelism().map_or(4, |n| n.get() as u64).min(8);
     number("cpus").unwrap_or(all).clamp(1, all)
 }
+/// The ROM's screen: its short side in pixels, and the density that goes with it, which the interface size changes.
+/// The kernel's card tells no row length, and the ROM's allocator rounds a row up to 64 bytes: only widths of 16 pixels fit.
+pub fn screen() -> (u32, u32) {
+    let short = match get("quality").as_deref() { Some("low") => 576, Some("high") => 1088, _ => 720 };
+    (short, short * match get("interface").as_deref() { Some("small") => 272, Some("large") => 384, _ => 320 } / 720)
+}
+/// How often a second the ROM may draw.
+pub fn hz() -> u32 { number("hz").map_or(60, |n| n as u32).clamp(30, 120) }
 /// Whether the system's OpenGL may run on the phone's GPU.
 pub fn accelerated() -> bool { get("gpu").is_none() }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_plain_screen() { assert_eq!((super::screen(), super::hz()), ((720, 320), 60)); }
     #[test]
     fn lines() { assert_eq!(super::read("ram=4\nbroken\nlanguage=pt-BR\n").into_iter().collect::<Vec<_>>(), [("language".into(), "pt-BR".into()), ("ram".into(), "4".into())]); }
 }

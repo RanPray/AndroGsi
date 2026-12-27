@@ -1,0 +1,130 @@
+Dès le prochain démarrage de la ROM
+En marche
+Démarrage
+Désactivé
+Ouvrir
+Arrêter
+Démarrer
+Vérification
+Décompression
+Annuler
+Une GSI pour ARM64 en .zip, .img.xz ou .img, Android 14 ou plus récent. Le système de votre téléphone reste intact.
+Supprimer
+Android ferme une application qui lance plus de 32 programmes, et une ROM en lance plus de cent. Touchez ici, activez « Disable child process restrictions », puis revenez.
+Android peut mettre la ROM en pause quand vous utilisez une autre application. Touchez ici pour autoriser AndroGsi en arrière-plan.
+Réglages
+Automatique
+Tous
+RAM pour la ROM
+Cœurs du CPU
+Graphismes
+Installer un APK
+Supprimer cette ROM
+Langue
+Partager le journal
+Noyau
+Système
+Données
+Android
+Animation de démarrage
+Écran d'accueil
+La ROM est éteinte
+La ROM s'est arrêtée
+La ROM est en marche
+Écran d'accueil atteint
+pas encore connu
+Quitter
+Transfert vers la ROM
+La ROM l'installe
+Installé. Il figure parmi les applications de la ROM.
+Non installé
+La ROM accepte les APK
+Choisissez un APK ARM64 sur ce téléphone.
+La ROM démarre encore
+Les APK peuvent entrer une fois l'écran d'accueil atteint.
+Démarrez-la d'abord. Les APK vont dans la ROM en marche.
+Fermer
+Choisir un APK
+Supprimer cette ROM ?
+Ses applications et données dans AndroGsi seront aussi supprimées. Votre zip reste.
+Arrêter la ROM ?
+Ce qui n'y est pas enregistré sera perdu, comme quand on retire une batterie.
+Importation de la ROM
+Espace libre insuffisant
+Cette GSI n'est pas pour les téléphones ARM64. Prenez celle pour arm64.
+Le stockage a rendu autre chose que ce qui a été écrit. Réessayez.
+Limite de processus d'Android
+Activé
+Espace libre
+Ce fichier est illisible
+Le système est éteint.
+Ce fichier n'est pas un APK
+Le système n'a pas pris l'APK. Réessayez dans un instant.
+Ce fichier ne contient pas de GSI
+Le fichier est incomplet. Téléchargez-le à nouveau.
+Le fichier est endommagé. Téléchargez-le à nouveau.
+Une ROM est déjà en marche
+Cette version d'AndroGsi n'a pas de noyau
+Ce téléphone utilise des pages mémoire de 16 Ko. Une GSI demande un téléphone avec des pages de 4 Ko.
+Cette GSI est antérieure à Android 14. AndroGsi démarre Android 14 et plus récent.
+Le moteur rapide a échoué sur ce téléphone. Le moteur habituel est utilisé.
+Ce fichier ne fait que mettre à jour une version antérieure. Prenez le firmware complet.
+Nom de la ROM
+Application
+Image
+Choisir un fichier
+Choisir une image
+Importer une ROM
+Utiliser l'image d'AndroGsi
+Nom et image
+Vitesse
+Non importée
+Dessiner avec le GPU du téléphone
+Prête
+Terminé
+Collecte des journaux…
+Basse
+Nette
+Standard
+Petite
+Grande
+Normale
+Moins d'animations, sans flou
+Root
+Fréquences CPU et GPU, limite de processus
+Affichage
+Qualité du rendu
+Taille de l'interface
+Fréquence d'affichage
+Une qualité et une fréquence plus basses accélèrent un téléphone lent. Dès le prochain démarrage de la ROM.
+Pendant qu'une ROM tourne
+Images par seconde
+Fenêtre flottante
+La fenêtre flottante garde la ROM visible, et en marche, quand vous quittez AndroGsi.
+Un zip avec tous les journaux et les rapports de plantage de la ROM. Aucun de vos fichiers n'y figure.
+Comme le téléphone
+Non accordé
+Demande en cours…
+Ce téléphone n'a pas de root, ou AndroGsi n'a pas le droit de l'utiliser. Autorisez AndroGsi dans Magisk, KernelSU ou APatch, puis vérifiez à nouveau. Les ROM tournent aussi sans root.
+Répondez à la question de votre gestionnaire root.
+Accès root
+Vérifier à nouveau
+Pleine
+Maximum
+Corriger les saccades
+Fréquence du CPU
+Fréquence du GPU
+Pleine retire le plafond qu'Android impose à la fréquence. Maximum la maintient aussi en haut : plus de chaleur, moins de batterie. Les deux seulement pendant qu'une ROM tourne. Dès 41 °C la fréquence baisse peu à peu, et à 45 °C celle d'Android revient.
+Mémoire et programmes
+La lever
+Levée
+Fermer les applications en arrière-plan
+Maintenant
+Le CPU peut tourner à
+Batterie
+Ignorer
+La configuration initiale de la ROM vous attend
+Android a gardé sa limite de processus
+Android laisse la ROM lancer tous ses programmes
+Applications en arrière-plan fermées. Mémoire libérée :
+Immobile

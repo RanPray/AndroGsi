@@ -46,6 +46,8 @@ pub struct Atlas {
     /// Phone fonts for scripts Inter lacks (Thai, Devanagari, CJK, Korean), loaded on first need.
     fallback: Vec<FontArc>,
     tried: usize,
+    /// The language's forms of the Chinese letters (i18n::face).
+    face: u32,
     glyphs: HashMap<(u8, u16, u32), Glyph>,
     icons: HashMap<(&'static str, u32), Glyph>,
 }
@@ -62,7 +64,7 @@ macro_rules! icon_src {
         }
     };
 }
-icon_src!("hard-drive", "info", "triangle-alert", "chevron-right", "chevron-down", "trash-2", "scroll-text", "circle-check", "circle-x", "circle-alert", "package", "power", "settings", "cpu", "memory-stick", "languages", "gauge", "share-2", "smartphone", "play", "refresh-cw", "file-up", "package-plus", "monitor-smartphone", "layers", "x", "plus", "chevron-left", "pencil", "image", "ellipsis-vertical");
+icon_src!("hard-drive", "info", "triangle-alert", "chevron-right", "chevron-down", "trash-2", "scroll-text", "circle-check", "circle-x", "circle-alert", "package", "power", "settings", "cpu", "memory-stick", "languages", "gauge", "share-2", "smartphone", "play", "refresh-cw", "file-up", "package-plus", "monitor-smartphone", "layers", "x", "plus", "chevron-left", "pencil", "image", "ellipsis-vertical", "shield-check");
 
 impl Atlas {
     pub fn new() -> Self {
@@ -81,9 +83,18 @@ impl Atlas {
             ],
             fallback: Vec::new(),
             tried: 0,
+            face: 0,
             glyphs: HashMap::new(),
             icons: HashMap::new(),
         }
+    }
+
+    /// Another language may want other fonts.
+    pub fn set_face(&mut self, face: u32) {
+        if std::mem::replace(&mut self.face, face) == face { return; }
+        self.fallback.clear();
+        self.tried = 0;
+        self.glyphs.retain(|k, _| k.0 < 4);
     }
 
     /// Font (0..4 the fonts of `FontW`, 4.. fallbacks) and glyph id for `c`.
@@ -95,6 +106,7 @@ impl Atlas {
             if self.tried >= FALLBACK.len() { return (f as usize, id); }
             let (path, index) = FALLBACK[self.tried];
             self.tried += 1;
+            let index = if path.contains("CJK") { self.face } else { index };
             if let Ok(b) = std::fs::read(path) {
                 if let Ok(ft) = ab_glyph::FontVec::try_from_vec_and_index(b, index) { self.fallback.push(FontArc::new(ft)); }
             }

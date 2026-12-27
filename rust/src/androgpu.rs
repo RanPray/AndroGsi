@@ -75,6 +75,7 @@ pub struct Gpu {
     shown: u32,
     /// The part of it that is on the screen: a picture can be larger.
     part: [u32; 4],
+    hz: u32,
     gpu: bool,
     virgl: Option<Virgl>,
 }
@@ -85,7 +86,7 @@ impl Drop for Gpu { fn drop(&mut self) { if let Some(v) = &self.virgl { for id i
 
 impl Gpu {
     /// `gpu`: whether the ROM may draw with the phone's.
-    pub fn new(w: u32, h: u32, gpu: bool) -> Self { *SCREEN.lock().unwrap() = Screen::default(); Gpu { w, h, resources: HashMap::new(), shown: 0, part: [0; 4], gpu, virgl: None } }
+    pub fn new(w: u32, h: u32, hz: u32, gpu: bool) -> Self { *SCREEN.lock().unwrap() = Screen::default(); Gpu { w, h, resources: HashMap::new(), shown: 0, part: [0; 4], hz, gpu, virgl: None } }
 
     /// The number of the answer, and what follows its header.
     fn command(&mut self, b: &[u8], m: &Memory) -> (u32, Vec<u8>) {
@@ -147,8 +148,14 @@ impl Gpu {
                 s.dirty = Some(s.dirty.map_or((a, b), |(c, d)| (c.min(a), d.max(b))));
                 drop(s);
                 if let Some(v) = &self.virgl { v.shown(); }
+                speed::SHOWN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 crate::wake();
                 OK
+            }
+            0x10a => {
+                let mut a = [&128u32.to_le_bytes()[..], &[0; 4], &edid(self.w, self.h, self.hz)].concat();
+                a.resize(8 + 1024, 0);
+                (0x1104, a)
             }
             0x105 => {
                 let offset = n(4) as u64 | (n(5) as u64) << 32;
@@ -238,6 +245,23 @@ impl Gpu {
     }
 }
 
+/// What a monitor says of itself (EDID 1.4). Linux takes 60 pictures a second from a card without one, so only another rate needs it.
+fn edid(w: u32, h: u32, hz: u32) -> [u8; 128] {
+    let mut e = [0; 128];
+    // Letters AGS, 2026, digital with 8 bits a colour, the colours of sRGB, no standard modes.
+    e[..20].copy_from_slice(&[0, 255, 255, 255, 255, 255, 255, 0, 0x04, 0xF3, 1, 0, 0, 0, 0, 0, 1, 36, 1, 4]);
+    e[20..35].copy_from_slice(&[0xA0, 7, 15, 120, 6, 0xEE, 0x91, 0xA3, 0x54, 0x4C, 0x99, 0x26, 0x0F, 0x50, 0x54]);
+    e[38..54].fill(1);
+    let (across, down) = (80, 40); // the pauses beside and between pictures
+    let clock = ((w + across) as u64 * (h + down) as u64 * hz as u64 / 10_000) as u16;
+    let high = |a: u32, b: u32| ((a >> 8) << 4 | b >> 8) as u8;
+    e[54..56].copy_from_slice(&clock.to_le_bytes());
+    e[56..72].copy_from_slice(&[w as u8, across as u8, high(w, across), h as u8, down as u8, high(h, down), 8, 32, 3 << 4 | 5, 0, 70, 155, 0, 0, 0, 0x1E]);
+    for d in [72, 90, 108] { e[d + 3] = 0x10; }
+    e[127] = e.iter().fold(0u8, |s, b| s.wrapping_sub(*b));
+    e
+}
+
 fn n_type(b: &[u8]) -> u32 { b.get(..4).map_or(0, |v| u32::from_le_bytes(v.try_into().unwrap())) }
 
 /// Reads `out` from `at` in memory that lies in pieces.
@@ -256,7 +280,7 @@ fn gather(m: &Memory, pieces: &[(u64, u32)], mut at: u64, mut out: &mut [u8]) ->
 impl Device for Gpu {
     fn start(&mut self) { if self.gpu { self.virgl = Virgl::start(); } ACCELERATED.store(self.virgl.is_some(), std::sync::atomic::Ordering::SeqCst); }
     fn queues(&self) -> usize { 2 }
-    fn features(&self) -> u64 { self.virgl.is_some() as u64 }
+    fn features(&self) -> u64 { self.virgl.is_some() as u64 | ((self.hz != 60) as u64) << 1 }
     fn config(&self) -> Vec<u8> { [0u32, 0, 1, if self.virgl.is_some() { 2 } else { 0 }, 0].iter().flat_map(|v| v.to_le_bytes()).collect() }
     fn handle(&mut self, _queue: usize, b: &[u8], m: &Memory) -> io::Result<Option<Vec<u8>>> {
         let (code, body) = self.command(b, m);
@@ -275,7 +299,7 @@ mod tests {
     #[test]
     fn part_of_a_picture() {
         let c = |t: u32, n: &[u32]| { let mut b = vec![0u8; 24]; b[..4].copy_from_slice(&t.to_le_bytes()); b.extend(n.iter().flat_map(|v| v.to_le_bytes())); b };
-        let (mut g, m) = (Gpu::new(8, 4, false), Memory::default());
+        let (mut g, m) = (Gpu::new(8, 4, 60, false), Memory::default());
         assert_eq!(g.command(&c(0x101, &[7, 1, 8, 6]), &m).0, 0x1100);
         g.resources.get_mut(&7).unwrap().px = (0..8 * 6 * 4).map(|i| (i / 32) as u8).collect(); // each row its number
         assert_eq!(g.command(&c(0x103, &[0, 1, 8, 4, 0, 7]), &m).0, 0x1100);
@@ -290,6 +314,12 @@ mod tests {
         g.command(&c(0x104, &[0, 0, 8, 4, 8]), &m);
         assert_eq!(SCREEN.lock().unwrap().px[..4], [3, 2, 1, 4]);
         assert_eq!(g.command(&c(0x103, &[0, 0, 9, 4, 0, 7]), &m).0, 0x1205);
+    }
+    #[test]
+    fn a_monitor_of_90_hz() {
+        let e = edid(1088, 2416, 90);
+        assert_eq!((e.iter().fold(0u8, |s, b| s.wrapping_add(*b)), e[56] as u32 | (e[58] as u32 >> 4) << 8, e[59] as u32 | (e[61] as u32 >> 4) << 8), (0, 1088, 2416));
+        assert_eq!(u16::from_le_bytes([e[54], e[55]]) as u32 * 10_000 / (1168 * 2456), 89); // rounded down
     }
     #[test]
     fn pointer_over_the_edge() {

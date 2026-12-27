@@ -23,7 +23,7 @@ pub fn kind() -> &'static str {
 }
 /// The system has come far enough to take one.
 pub fn ready() -> bool { HELPER.lock().map(|h| h.is_some()).unwrap_or(false) }
-pub fn forget() { *HELPER.lock().unwrap() = None; if busy() { set(State::Failed(msg!("The system is off.").into())); } }
+pub fn forget() { *HELPER.lock().unwrap() = None; SETUP.store(false, std::sync::atomic::Ordering::Relaxed); if busy() { set(State::Failed(msg!("The system is off.").into())); } }
 
 /// The router's side of the helper's connection. Both ends are ours: no other app gets in between.
 pub fn answer() -> io::Result<TcpStream> {
@@ -55,6 +55,41 @@ pub fn battery(now: &str) {
     let mut l = String::new();
     if writeln!(w, "battery {now}").is_err() || !matches!(r.read_line(&mut l), Ok(1..)) { *h = None; return; }
     *told = now.into();
+}
+
+/// The ROM's own first setup waits for its answers.
+pub static SETUP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Asks the helper `what`, and gives the word after "done" and what `more` reads after it.
+fn ask<T>(what: &str, more: impl FnOnce(&str, &mut BufReader<TcpStream>) -> io::Result<T>) -> Option<T> {
+    if busy() { return None; }
+    let mut h = HELPER.lock().unwrap();
+    let (r, w) = h.as_mut()?;
+    let mut l = String::new();
+    let a = writeln!(w, "{what}").and_then(|_| r.read_line(&mut l)).and_then(|_| more(l.trim().strip_prefix("done ").ok_or(io::ErrorKind::InvalidData)?, r));
+    if let Err(e) = &a { log::warn!("the ROM's helper, {what}: {e}"); *h = None; }
+    a.ok()
+}
+/// Whether the ROM's first setup still waits; `skip` leaves it out.
+pub fn setup(skip: bool) {
+    if let Some(waits) = ask(if skip { "setup 1" } else { "setup 0" }, |a, _| Ok(a == "waits")) { if SETUP.swap(waits, std::sync::atomic::Ordering::Relaxed) != waits { crate::wake(); } }
+}
+/// The ROM's crash reports, kept in `crashes.txt` for Share the log: its /data cannot be read from outside.
+pub fn crashes() {
+    let t = ask("crashes 0", |a, r| {
+        let n: usize = a.parse().map_err(|_| io::ErrorKind::InvalidData)?;
+        if n > 16 << 20 { return Err(io::ErrorKind::InvalidData.into()); }
+        let mut t = vec![0; n];
+        r.read_exact(&mut t)?;
+        Ok(t)
+    });
+    if let Some(t) = t { let _ = std::fs::write(crate::data_dir().join("crashes.txt"), t); }
+}
+/// Called once a second while a ROM runs.
+pub fn look() {
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if n % 10 == 0 { setup(false); }
+    if n % 120 == 60 { crashes(); }
 }
 
 pub fn install(mut f: File, name: String) {

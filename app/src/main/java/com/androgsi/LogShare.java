@@ -22,11 +22,11 @@ import java.util.zip.ZipOutputStream;
 
 /**
  * Share the log: one ZIP with what the phone is, AndroGsi's own log (this run and the last), what the ROM's kernel and the ROM
- * itself wrote in the last two starts, and this app's logcat. None of it is cut, unless a log is larger than LOG_TAIL.
+ * itself wrote in the last two starts, its reports of crashes, and this app's logcat. None of it is cut, unless a log is larger than LOG_TAIL.
  */
 final class LogShare {
     private static final long LOG_TAIL = 64L << 20, LOGCAT_TAIL = 4L << 20;
-    private static final String[] LOGS = {"androgsi.log", "androgsi.prev.log", "console.log", "system.log", "console.prev.log", "system.prev.log"};
+    private static final String[] LOGS = {"androgsi.log", "androgsi.prev.log", "console.log", "system.log", "console.prev.log", "system.prev.log", "crashes.txt"};
 
     private LogShare() {}
 
