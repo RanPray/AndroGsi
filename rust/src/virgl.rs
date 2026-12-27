@@ -112,7 +112,7 @@ api! { Api, "virgl_renderer_":
 }
 
 /// `drawn`: 0 before the system's first commands, then one more for each picture shown.
-pub struct Virgl { api: Api, calls: Box<Callbacks>, drawn: Cell<u32> }
+pub struct Virgl { lib: *mut c_void, api: Api, calls: Box<Callbacks>, drawn: Cell<u32> }
 /// What the phone's OpenGL ES calls its GPU.
 pub static NAME: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 /// The library is in use. The system before this one lets go of it on its own thread, a moment after its end.
@@ -146,14 +146,16 @@ pub fn usable() -> bool {
         return false;
     }
     let name = CString::new(library()).unwrap();
-    if unsafe { libc::dlopen(name.as_ptr(), libc::RTLD_NOW) }.is_null() { log::info!("virgl: not there, the system draws with the CPU"); return false; }
+    let lib = unsafe { libc::dlopen(name.as_ptr(), libc::RTLD_NOW) };
+    if !lib.is_null() { unsafe { libc::dlclose(lib); } } else { log::info!("virgl: not there, the system draws with the CPU"); return false; }
     if EGL.get().is_none() { match Egl::open() { Some(e) => { let _ = EGL.set(e); } None => { log::error!("virgl: no OpenGL ES 3"); return false; } } }
     true
 }
 
 impl Drop for Virgl {
     fn drop(&mut self) {
-        unsafe { (self.api.cleanup)(std::ptr::null_mut()); if let Some(e) = EGL.get() { (e.api.eglReleaseThread)(); } }
+        // The library goes, too: what its cleanup leaves behind made some later starts draw nothing but black.
+        unsafe { (self.api.cleanup)(std::ptr::null_mut()); if let Some(e) = EGL.get() { (e.api.eglReleaseThread)(); } libc::dlclose(self.lib); }
         TAKEN.store(false, SeqCst);
     }
 }
@@ -174,7 +176,7 @@ impl Virgl {
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
             // From here on its end gives the library back.
-            let mut v = Virgl { api, calls: Box::new(Callbacks { version: 1, write_fence: fence, create, destroy, current, rest: [std::ptr::null_mut(); 4] }), drawn: Cell::new(0) };
+            let mut v = Virgl { lib, api, calls: Box::new(Callbacks { version: 1, write_fence: fence, create, destroy, current, rest: [std::ptr::null_mut(); 4] }), drawn: Cell::new(0) };
             let r = (v.api.init)((&raw mut *v.calls).cast(), 0, &mut *v.calls);
             if r != 0 { log::error!("virgl: cannot start: {r}"); return None; }
             (v.api.force_ctx_0)();

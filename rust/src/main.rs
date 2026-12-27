@@ -37,10 +37,12 @@ fn boot(seconds: u64, out: &std::path::Path) {
     let (short, density) = androgsi::settings::screen();
     let size = (short, short * 1600 / 720 / 8 * 8);
     // Stopped at once and started again, in one process: what the first start holds, the second must get.
-    machine::start(&os.path(), &os.name, size, density).unwrap_or_else(|e| fail(&e));
-    std::thread::sleep(std::time::Duration::from_secs(3));
-    machine::stop();
-    while machine::state() == machine::State::On { std::thread::sleep(std::time::Duration::from_millis(20)); }
+    if androgsi::settings::get("once").is_none() {
+        machine::start(&os.path(), &os.name, size, density).unwrap_or_else(|e| fail(&e));
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        machine::stop();
+        while machine::state() == machine::State::On { std::thread::sleep(std::time::Duration::from_millis(20)); }
+    }
     machine::start(&os.path(), &os.name, size, density).unwrap_or_else(|e| fail(&e));
     // Orders from the standard input, for a test: `tap 360 800`, `swipe 360 1500 360 300`, `key 28`, `apk file`, `ready` (until
     // APKs are taken), `wait 5` (seconds), `battery 57 3 0 312`, `end`.
