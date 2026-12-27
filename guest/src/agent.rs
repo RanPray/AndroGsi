@@ -96,6 +96,8 @@ fn skip_setup(why: &str) {
 fn setup() {
     let app = setup_app();
     say(&format!("setup: {app}, mode {}, done {}", prop("ro.setupwizard.mode"), setting("secure", "user_setup_complete")));
+    // For the test; some makers' setups do not ask for the mode.
+    if prop("ro.setupwizard.mode") == "DISABLED" && setting("secure", "user_setup_complete") != "1" { return skip_setup("the start is without it"); }
     while in_setup() {
         std::thread::sleep(Duration::from_secs(10));
         let log = Command::new("/system/bin/logcat").args(["-d", "-b", "crash"]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
