@@ -81,20 +81,22 @@ fn harmony() -> ! {
         while param(name) != "true" { std::thread::sleep(Duration::from_secs(1)); }
         say(&format!("stage {stage}"));
     }
-    // The phone's own lock turns the screen off.
-    run("/system/bin/power-shell", &["timeout", "-o", "2147483647"]);
-    run("/system/bin/power-shell", &["wakeup"]);
+    // The lock screen turns the screen off by its own clock, and a touch does not bring it back.
+    let on = |a: &[&str]| run("/system/bin/power-shell", a);
+    say(&format!("screen: {} {}", on(&["timeout", "-o", "2147483647"]), on(&["wakeup"])));
+    std::thread::spawn(|| loop { std::thread::sleep(Duration::from_secs(5)); run("/system/bin/power-shell", &["wakeup"]); });
     if test {
         std::thread::spawn(|| {
             let sh = |line: &str| if let Ok(o) = Command::new("/system/bin/sh").args(["-c", line]).output() { String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).lines().for_each(|l| say(&format!("test: {l}"))); };
             // The way of a HAP, with one that has its maker's signature.
             sh("cp $(ls /system/app/Calculator/*.hap | head -1) /data/local/tmp/t.hap; chmod 644 /data/local/tmp/t.hap; ls -l /data/local/tmp/t.hap");
             say(&format!("test: hap: {:?}", Command::new("/system/bin/bm").args(["install", "-r", "-p", "/data/local/tmp/t.hap"]).uid(2000).gid(2000).output().map(|o| String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).to_string())));
-            sh("param get | grep -iE 'oobe|provision|mmitest|runmode' | head -20");
-            // Once the test has swiped the lock screen away.
-            std::thread::sleep(Duration::from_secs(200));
+            sh("hilog -x | grep -iE 'BMSInstall|BundleInstall|InstalldO|HapVerif|CodeSign|verity|Installd' | tail -40 | cut -c1-300");
+            std::thread::sleep(Duration::from_secs(15));
+            sh("timeout 30 uitest dumpLayout -p /data/local/tmp/k.json; grep -oE '\"(text|id|type|bundleName)\":\"[^\"]+\"' /data/local/tmp/k.json | sort | uniq -c | sort -rn | head -40; timeout 20 uitest uiInput swipe 360 1500 360 300 2000; sleep 8; hilog -x | grep -iE 'screenlock|unlock' | tail -40 | cut -c1-300");
+            std::thread::sleep(Duration::from_secs(100));
             sh("timeout 30 uitest dumpLayout -p /data/local/tmp/l.json; grep -oE '\"(text|id|type|bundleName)\":\"[^\"]+\"' /data/local/tmp/l.json | sort | uniq -c | sort -rn | head -60");
-            sh("timeout 30 aa start -b com.huawei.hmsapp.appgallery -a MainAbility; sleep 25; timeout 30 uitest dumpLayout -p /data/local/tmp/g.json; grep -oE '\"(text|bundleName)\":\"[^\"]+\"' /data/local/tmp/g.json | sort | uniq -c | sort -rn | head -60; ping -c 2 -W 3 10.0.2.2");
+            sh("timeout 30 aa start -b com.huawei.hmsapp.appgallery -a MainAbility; sleep 25; timeout 30 uitest dumpLayout -p /data/local/tmp/g.json; grep -oE '\"(text|bundleName)\":\"[^\"]+\"' /data/local/tmp/g.json | sort | uniq -c | sort -rn | head -60");
         });
     }
     std::thread::spawn(busiest);
