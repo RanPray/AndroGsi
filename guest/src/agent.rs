@@ -146,6 +146,20 @@ fn run(program: &str, args: &[&str]) -> String {
     Command::new(program).args(args).output().map_or_else(|e| format!("{program}: {e}"), |o| String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
+/// HarmonyOS lets only a caller with an access token install: ours is the one of its own debugging service, as in `hdc install`.
+/// It belongs to this thread and to the programs it starts.
+fn shell_token() {
+    let all = std::fs::read_to_string("/data/service/el0/access_token/nativetoken.json").unwrap_or_default();
+    let Some(id) = token_of(&all, "hdcd") else { return say("no token for installing HAPs") };
+    use std::os::fd::AsRawFd;
+    let set = std::fs::File::open("/dev/access_token_id").and_then(|f| if unsafe { libc::ioctl(f.as_raw_fd(), 0x4008_4102, &id) } == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) });
+    if let Err(e) = set { say(&format!("token {id}: {e}")); }
+}
+fn token_of(all: &str, name: &str) -> Option<u64> {
+    let one = all.split('}').find(|o| o.contains(&format!("\"processName\":\"{name}\"")))?;
+    one.split_once("\"tokenId\":")?.1.trim_start().split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()
+}
+
 /// HarmonyOS: started by our first program, long before the system can answer anything, and it has no init.androgsi.rc.
 fn harmony() -> ! {
     let test = std::env::args().nth(2).as_deref() == Some("test");
@@ -155,6 +169,8 @@ fn harmony() -> ! {
         while param(name) != "true" { std::thread::sleep(Duration::from_secs(1)); }
         say(&format!("stage {stage}"));
     }
+    // As the switch in its settings: without developer mode no HAP from outside is taken.
+    run("/system/bin/param", &["set", "const.security.developermode.state", "true"]);
     // The lock screen turns the screen off by its own clock, and a touch does not bring it back.
     let on = |a: &[&str]| run("/system/bin/power-shell", a);
     say(&format!("screen: {} {}", on(&["timeout", "-o", "2147483647"]), on(&["wakeup"])));
@@ -162,10 +178,11 @@ fn harmony() -> ! {
     if test {
         std::thread::spawn(|| {
             let sh = |line: &str| if let Ok(o) = Command::new("/system/bin/sh").args(["-c", line]).output() { String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).lines().for_each(|l| say(&format!("test: {l}"))); };
+            shell_token();
             // The way of a HAP, with one that has its maker's signature.
             sh("cp $(ls /system/app/Calculator/*.hap | head -1) /data/local/tmp/t.hap; chmod 644 /data/local/tmp/t.hap; ls -l /data/local/tmp/t.hap");
             say(&format!("test: hap: {:?}", Command::new("/system/bin/bm").args(["install", "-r", "-p", "/data/local/tmp/t.hap"]).uid(2000).gid(2000).output().map(|o| String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).to_string())));
-            sh("bm install -r -p /data/local/tmp/t.hap; param get | grep -iE 'developermode|debuggable|enterprise|root_package|install'; ls -l /dev/access_token_id /dev/dec /data/service/el0/access_token; atm dump -t -n hdcd; atm dump -t -n foundation | head -20");
+            sh("bm install -r -p /data/local/tmp/t.hap; param get | grep -iE 'developermode|debuggable|root_package'; grep -c . /proc/misc; grep access_token /proc/misc; grep -oE '\"processName\":\"(hdcd|foundation)\"[^}]{0,80}' /data/service/el0/access_token/nativetoken.json; ls -l /dev/access_token_id /dev/dec /data/service/el0/access_token; atm dump -t -n hdcd; atm dump -t -n foundation | head -20");
             sh("hilog -x | grep -E 'C0112|C02F0|C01117' | tail -70 | cut -c1-300");
             std::thread::sleep(Duration::from_secs(15));
             sh("timeout 30 uitest dumpLayout -p /data/local/tmp/k.json; grep -oE '\"(text|id|type|bundleName)\":\"[^\"]+\"' /data/local/tmp/k.json | sort | uniq -c | sort -rn | head -40; timeout 20 uitest uiInput swipe 360 1500 360 300 2000; sleep 8; hilog -x | grep -iE 'screenlock|unlock' | tail -40 | cut -c1-300");
@@ -180,6 +197,7 @@ fn harmony() -> ! {
 
 /// The router of the virtual network is the app; it answers this port itself.
 fn connect(hap: bool) -> ! {
+    if hap { shell_token(); }
     loop {
         if let Ok(s) = TcpStream::connect(("10.0.2.2", 5037)) { let _ = serve(s, hap); }
         std::thread::sleep(Duration::from_secs(2));
