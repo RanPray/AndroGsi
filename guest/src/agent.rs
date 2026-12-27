@@ -200,6 +200,8 @@ fn harmony() -> ! {
     say(&format!("screen: {} {}", on(&["timeout", "-o", "2147483647"]), on(&["wakeup"])));
     std::thread::spawn(|| loop { std::thread::sleep(Duration::from_secs(5)); run("/system/bin/power-shell", &["wakeup"]); });
     if test {
+        // The log keeps more than a few seconds, and all of it.
+        for a in [["-G", "16M"], ["-Q", "pidoff"], ["-Q", "domainoff"]] { say(&format!("log: {}", run("/system/bin/hilog", &a))); }
         std::thread::spawn(|| {
             let sh = |line: &str| if let Ok(o) = Command::new("/system/bin/sh").args(["-c", line]).output() { String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).lines().for_each(|l| say(&format!("test: {l}"))); };
             shell_token();

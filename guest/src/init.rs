@@ -121,12 +121,11 @@ fn setup_shown() {
     }
 }
 
-/// ColorOS and OxygenOS GSIs come without the update of a library, and their netd crashes while it logs that. In the empty folder it
-/// finds the library it already has, which it can open.
+/// ColorOS's and OxygenOS's netd loads an update that their GSIs leave out, and crashes without it: it gets ours, which does nothing.
 fn oplus() {
-    let (all, empty) = ("/system/system_ext/lib64", "/system/system_ext/lib64/oplusex/com.oplus.NetworkAssistSys");
-    if fs::metadata(empty).is_ok() && fs::metadata(format!("{all}/liboplusNetd.so")).is_ok() && fs::metadata(format!("{empty}/liboplusNetd.so")).is_err() {
-        say(if mount(all, empty, "", libc::MS_BIND, "") { "netd gets its library" } else { "netd stays without its library" });
+    let to = "/system/system_ext/lib64/oplusex/com.oplus.NetworkAssistSys";
+    if fs::metadata(to).is_ok() && fs::metadata(format!("{to}/liboplusNetd.so")).is_err() {
+        say(if mount("/vendor/lib64/androgsi/netd", to, "", libc::MS_BIND, "") { "netd gets its library" } else { "netd stays without its library" });
     }
 }
 

@@ -188,6 +188,40 @@ index 000000000..eee3fee3a
 +#include <asm-generic/vdso/vsyscall.h>
 +
 +#endif
+diff --git a/arch/arm64/um/cpuinfo.c b/arch/arm64/um/cpuinfo.c
+index e4b5b2207..266d549f3 100644
+--- a/arch/arm64/um/cpuinfo.c
++++ b/arch/arm64/um/cpuinfo.c
+@@ -16,6 +16,8 @@
+  * a copy of it would go stale against whatever host the binary is run on.
+  */
+ #include <linux/array_size.h>
++#include <linux/cpu.h>
++#include <linux/device.h>
+ #include <linux/init.h>
+ #include <linux/kernel.h>
+ #include <linux/seq_file.h>
+@@ -196,3 +198,20 @@ int arch_parse_host_cpu_flags(char *line)
+ 	 */
+ 	return 1;
+ }
++
++/*
++ * Android counts its groups of processors in the names in this folder, and
++ * ColorOS's system server ends without it. One group: the host moves the
++ * programs between its processors as it likes.
++ */
++static int __init cpufreq_folder(void)
++{
++	struct device *cpus = bus_get_dev_root(&cpu_subsys);
++	struct kobject *k = cpus ? kobject_create_and_add("cpufreq", &cpus->kobj) : NULL;
++
++	if (!k || !kobject_create_and_add("policy0", k))
++		pr_warn("no cpufreq folder\n");
++	put_device(cpus);
++	return 0;
++}
++late_initcall(cpufreq_folder);
 diff --git a/arch/arm64/um/os-Linux/mcontext.c b/arch/arm64/um/os-Linux/mcontext.c
 index adc1a9cd8..0b0cc05c4 100644
 --- a/arch/arm64/um/os-Linux/mcontext.c
