@@ -77,7 +77,13 @@ fn crashes(hap: bool) -> Vec<u8> {
 }
 
 /// The program that shows the ROM's first setup, if it has one.
-fn setup_app() -> String { package("android.intent.category.SETUP_WIZARD") }
+/// The app of the ROM's first setup. Some makers' are only the home screen that comes before the real one.
+fn setup_app() -> String {
+    let app = package("android.intent.category.SETUP_WIZARD");
+    if !app.is_empty() { return app; }
+    let home = package("android.intent.category.HOME");
+    if ["setup", "provision", "oobe"].iter().any(|n| home.contains(n)) { home } else { String::new() }
+}
 fn package(category: &str) -> String {
     let o = Command::new("/system/bin/cmd").args(["package", "resolve-activity", "--brief", "-a", "android.intent.action.MAIN", "-c", category]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
     o.lines().last().and_then(|l| l.split_once('/')).map_or(String::new(), |l| l.0.trim().into())
