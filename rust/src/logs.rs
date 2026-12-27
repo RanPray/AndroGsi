@@ -25,7 +25,10 @@ impl log::Log for Logger {
         // The GPU libraries say a lot at Info.
         if !self.enabled(r.metadata()) || r.level() == log::Level::Info && !r.target().starts_with("androgsi") { return; }
         let line = format!("{} {}\n", r.level(), r.args());
-        if let Ok(mut f) = self.file.lock() { if let Some(f) = f.as_mut() { let _ = f.write_all(line.as_bytes()); } }
+        // The time of day, UTC, as the phone's own logs can be laid beside it.
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+        let time = format!("{:02}:{:02}:{:02}.{:03} ", t / 3_600_000 % 24, t / 60_000 % 60, t / 1000 % 60, t % 1000);
+        if let Ok(mut f) = self.file.lock() { if let Some(f) = f.as_mut() { let _ = f.write_all((time + &line).as_bytes()); } }
         #[cfg(target_os = "android")]
         self.cat.log(r);
         #[cfg(not(target_os = "android"))]
