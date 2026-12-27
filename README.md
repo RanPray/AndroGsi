@@ -21,9 +21,11 @@ It is the sibling of Androi, which does the same with iOS, and of AndroPC, which
 |---|---|
 | LineageOS 24 (Android 17) | Home screen, on the phone |
 | crDroid 13, Infinity X 4 (Android 17), Evolution X 11 (Android 16) | Home screen, on a computer |
-| AxisGSI Pixel (Android 17) | Home screen, on a computer |
+| AxisGSI Pixel (Android 17) | Home screen, on the phone |
 | OneUI 7 (Android 15) | Lock screen, on a computer. Its home screen is being worked on |
-| HyperOS 4 (Android 17) | Starts, on a computer, and takes APKs. Xiaomi's own home screen ends: its glass effect does not work with OpenGL ES here, and there is no Vulkan |
+| HyperOS 4 (Android 17) | Home screen, on a computer. Some icons stay empty |
+| XOS 17 (Android 17) | Home screen, on a computer. It may say once that the device has an internal problem; OK closes that |
+| HarmonyOS NEXT 5.1 | Lock screen, on a computer |
 
 ## What a zip has to hold
 
