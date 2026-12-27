@@ -224,7 +224,7 @@ jobs:
       - name: Boot
         env: {GH_TOKEN: "${{ github.token }}"}
         run: |
-          export ANDROGSI_DATA=$PWD/data ANDROGSI_KERNEL=$PWD/programs EGL_PLATFORM=surfaceless LD_LIBRARY_PATH=$PWD/programs ANDROGSI_ARGS="androgsi.test androidboot.androgsi.test=1" ANDROGSI_ENGINE=${{ contains(github.event.head_commit.message, '[inplace]') && 'fast' || 'usual' }}
+          export ANDROGSI_DATA=$PWD/data ANDROGSI_KERNEL=$PWD/programs EGL_PLATFORM=surfaceless LD_LIBRARY_PATH=$PWD/programs ANDROGSI_ARGS="androgsi.test androidboot.androgsi.test=1${{ contains(github.event.head_commit.message, '[poison]') && ' page_poison=1' || '' }}" ANDROGSI_ENGINE=${{ contains(github.event.head_commit.message, '[inplace]') && 'fast' || 'usual' }}
           curl -sSfL --retry 3 -o test.apk https://f-droid.org/F-Droid.apk
           boot() {
             for o in ready "battery 57 3 0 312" "wait 60" "apk test.apk" "wait 30" "tap 477 1425" "wait 30" "swipe 360 1500 360 300" "wait 45" "key 172" "wait 45" $(seq 20) end; do case "$o" in [0-9]*) printf "swipe 360 1300 360 500\nwait 1\nswipe 360 500 360 1300\nwait 1\n";; *) echo "$o";; esac; done |
@@ -242,6 +242,7 @@ jobs:
           (until grep -q "stage home" out/run.txt 2> /dev/null; do sleep 2; done; sleep 5; sudo perf record -q -F 400 -a -g -o /tmp/perf.data -- sleep 40) > /dev/null 2>&1 &
           .github/stuck.sh out/run.txt > stuck.txt 2>&1 & # TEMPORARY, for the engine in place
           boot out; grep -q . stuck.txt && sleep 20; cat stuck.txt
+          echo "====== the computer's kernel"; sudo dmesg | tail -n 25; free -m; df -h /dev/shm | tail -1
           echo "====== perf"; for by in comm dso,sym; do sudo perf report -i /tmp/perf.data --stdio --no-children -g none -s $by 2> /dev/null | grep -v '^#' | grep . | cut -c1-150 | head -90; done; sudo perf report -i /tmp/perf.data --stdio --no-children -G -s sym --percent-limit 1.5 --dsos libkernel.so 2> /dev/null | grep -v '^#' | grep . | cut -c1-120 | head -150; echo "====== end of perf"
           grep -E '^(apk|picture|stuck|androgsi:|INFO speed)|androgsi: (stage|busy|compiled)|messages dropped|fresh code|code in pages|yuv: |Fatal signal' out/run.txt; ! grep -qE 'fresh code: FAILED|used before: FAILED|yuv: .*WRONG|virgl: cannot start|still holds the GPU' out/run.txt || BAD=1; echo ======
           head -c 900000 out/run.txt; echo; echo ======; tail -n 150 out/run.txt; cp data/*.log out/

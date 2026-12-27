@@ -103,3 +103,12 @@ on property:init.svc.bootanim=running
 on property:sys.boot_completed=1
     write /dev/kmsg "<2>androgsi: stage home"
     start androgsi-agent
+
+# For the test, see watch() in agent.rs.
+service androgsi-watch /vendor/bin/androgsi-agent watch
+    user root
+    seclabel u:r:init:s0
+    disabled
+    oneshot
+on property:init.svc.bootanim=running && property:ro.boot.androgsi.test=1
+    start androgsi-watch

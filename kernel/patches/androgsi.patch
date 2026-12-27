@@ -2300,7 +2300,7 @@ index 72f302f4d..53299fc34 100644
  		tempdir = choose_tempdir();
  		if (tempdir == NULL) {
 diff --git a/arch/um/os-Linux/process.c b/arch/um/os-Linux/process.c
-index 3a2a84ab9..36c9c381f 100644
+index 3a2a84ab9..982735a0e 100644
 --- a/arch/um/os-Linux/process.c
 +++ b/arch/um/os-Linux/process.c
 @@ -21,13 +21,14 @@
@@ -2320,16 +2320,25 @@ index 3a2a84ab9..36c9c381f 100644
  }
  
  void os_kill_process(int pid, int reap_child)
-@@ -71,6 +72,8 @@ pid_t os_reap_child(void)
+@@ -69,10 +70,15 @@ void os_kill_ptraced_process(int pid, int reap_child)
+ 
+ pid_t os_reap_child(void)
  {
- 	int status;
+-	int status;
++	int status, pid;
  
 +	if (inplace)
 +		return visit_reaped();
  	/* Try to reap a child */
- 	return waitpid(-1, &status, WNOHANG);
+-	return waitpid(-1, &status, WNOHANG);
++	pid = waitpid(-1, &status, WNOHANG);
++	if (pid > 0 && !(WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL))
++		printk(UM_KERN_ERR "stub %d ended with status 0x%x\n", pid, status);
++	return pid;
  }
-@@ -81,6 +84,9 @@ pid_t os_reap_child(void)
+ 
+ /* Don't use the glibc version, which caches the result in TLS. It misses some
+@@ -81,6 +87,9 @@ pid_t os_reap_child(void)
  
  int os_getpid(void)
  {

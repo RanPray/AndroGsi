@@ -200,6 +200,7 @@ fn cmd(line: &str) -> bool {
 
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("harmony") { harmony(); }
+    if std::env::args().nth(1).as_deref() == Some("watch") { return watch(); }
     if std::env::args().nth(1).as_deref() == Some("gpu-memory") {
         if let Err(e) = gpu_memory() { println!("androgsi: no count of the GPU's memory: {e}"); std::process::exit(1); }
         return;
@@ -227,7 +228,6 @@ fn main() {
     timezone();
     // For the test: videos on the graphics card (vendor/yuv.c), and what is on the screen after its swipe.
     if prop("ro.boot.androgsi.test") == "1" {
-        std::thread::spawn(watch);
         std::thread::spawn(|| {
             let sh = |line: &str| if let Ok(o) = Command::new("/system/bin/sh").args(["-c", line]).output() { String::from_utf8_lossy(&o.stdout).lines().for_each(say); };
             if prop("ro.hardware.egl") == "mesa" { sh("timeout 90 /vendor/bin/androgsi-yuv 2>&1 || echo yuv: WRONG: ended with $?"); }
