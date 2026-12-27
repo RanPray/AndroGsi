@@ -81,6 +81,8 @@ python3 - etc/vintf/compatibility_matrix.xml <<'P'
 import re, sys
 s = open(sys.argv[1]).read(); t = re.sub(r'\s*<(vendor-ndk|hal)\b.*?</\1>', '', s, flags=re.S); assert s != t; print(s); open(sys.argv[1], 'w').write(t)
 P
+# vivo's zygote ends without the camcorder's table under Qualcomm's name for it.
+for n in media_profiles_vendor media_profiles; do [ -e etc/$n.xml ] || ln -s media_profiles_V1_0.xml etc/$n.xml; done
 install -m 755 "$HERE/../guest/target/aarch64-unknown-linux-musl/release/agent" bin/androgsi-agent
 # A driver for the graphics card, if it was built.
 if [ -d "$HERE/../mesa/out" ]; then rm -rf lib64/egl/libGLES_mesa.so lib64/dri; cp "$HERE"/../mesa/out/egl/* lib64/egl/; cp "$HERE"/../mesa/out/*.so lib64/; fi
