@@ -52,7 +52,6 @@ api! { EglApi, "":
     eglChooseConfig(*mut c_void, *const i32, *mut *mut c_void, i32, *mut i32) -> u32;
     eglCreateContext(*mut c_void, *mut c_void, *mut c_void, *const i32) -> *mut c_void;
     eglDestroyContext(*mut c_void, *mut c_void) -> u32;
-    eglGetCurrentContext() -> *mut c_void;
     eglMakeCurrent(*mut c_void, *mut c_void, *mut c_void, *mut c_void) -> u32;
     eglReleaseThread() -> u32;
     eglGetProcAddress(*const c_char) -> *mut c_void;
@@ -63,6 +62,8 @@ struct Egl { api: EglApi, display: *mut c_void, config: *mut c_void }
 // Safety: EGL's display and configurations may be used on any thread.
 unsafe impl Send for Egl {}
 unsafe impl Sync for Egl {}
+/// The context that virglrenderer makes first.
+static ROOT: std::sync::atomic::AtomicPtr<c_void> = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
 /// The one in use. One for each choice of a driver stays for good: EGL's displays do, too.
 static EGL: std::sync::atomic::AtomicPtr<Egl> = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
 fn egl() -> Option<&'static Egl> { unsafe { EGL.load(SeqCst).as_ref() } }
@@ -108,8 +109,12 @@ impl Egl {
         unsafe {
             // What it asks for is per thread.
             (self.api.eglBindAPI)(0x30A0);
-            let with = if w.shared { (self.api.eglGetCurrentContext)() } else { std::ptr::null_mut() };
-            (self.api.eglCreateContext)(self.display, self.config, with, a.as_ptr())
+            // All see the pictures of the first. The one that is current, as virglrenderer has it, is none right after a program's end: what
+            // came next saw nothing of the others, and the whole start stayed black.
+            let with = if w.shared { ROOT.load(SeqCst) } else { std::ptr::null_mut() };
+            let c = (self.api.eglCreateContext)(self.display, self.config, with, a.as_ptr());
+            if c.is_null() { log::error!("virgl: no context {}.{}", w.major, w.minor); } else if !w.shared { ROOT.store(c, SeqCst); }
+            c
         }
     }
 }
@@ -282,7 +287,13 @@ mod tests {
     fn again() {
         if !super::usable() { eprintln!("no virglrenderer here"); return; }
         for _ in 0..3 {
-            std::thread::spawn(|| { let v = super::Virgl::start().unwrap(); assert!(v.context(1, true) && v.create([1, 2, 67, 2, 64, 64, 1, 1, 0, 0, 1])); }).join().unwrap();
+            std::thread::spawn(|| {
+                let v = super::Virgl::start().unwrap();
+                assert!(v.context(1, true) && v.create([1, 2, 67, 2, 64, 64, 1, 1, 0, 0, 1]));
+                // A program ends, and the next one starts.
+                v.context(1, false);
+                assert!(v.context(2, true));
+            }).join().unwrap();
         }
     }
 }

@@ -50,7 +50,7 @@ for f in $(find inst -name '*.so' ! -type l -o -name '*.so.*' ! -type l); do
   # Android gives an app no other libraries than these and its own.
   for l in $(sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p' <<< "$D"); do case $l in libc.so|libm.so|libdl.so|liblog.so|libz.so|libandroid.so|libnativewindow.so|libEGL_turnip.so|libGLESv2_turnip.so|libgallium*.so|libvulkan_freedreno.so) ;; *) echo "not for apps: $l"; exit 1;; esac; done
 done
-"$B/llvm-readelf" --dyn-syms "$O/libvulkan_freedreno.so" | grep -q vk_icdGetInstanceProcAddr
-"$B/llvm-readelf" --dyn-syms "$O/libGLESv2_turnip.so" | grep -q glDrawArrays
+"$B/llvm-readelf" --dyn-syms "$O/libvulkan_freedreno.so" | grep vk_icdGetInstanceProcAddr
+"$B/llvm-readelf" --dyn-syms "$O/libGLESv2_turnip.so" | grep glDrawArrays$
 { echo "== Mesa $MESA, https://mesa3d.org: Turnip and Zink"; cat mesa/licenses/{MIT,SGI-B-2.0,BSL-1.0} 2> /dev/null || cat mesa/licenses/MIT; echo "== libdrm 2.4.125"; sed -n '1,/\*\//p' drm/xf86drm.c; } > "$O/turnip-licenses.txt"
 ls -la "$O"

@@ -21,6 +21,14 @@ fn serve(s: TcpStream, hap: bool) -> std::io::Result<()> {
                 // It asks who calls: the user of a computer's debug shell may install, root is nobody to it.
                 let t = Command::new("/system/bin/bm").args(["install", "-r", "-p", f]).uid(2000).gid(2000).output().map_or_else(|e| e.to_string(), |o| String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).replace('\n', " ").trim().to_string());
                 let _ = std::fs::remove_file(f);
+                // Its answer is a number; the reason is in the system's log.
+                if !t.contains("success") {
+                    if let Ok(o) = Command::new("/system/bin/hilog").arg("-x").output() {
+                        let text = String::from_utf8_lossy(&o.stdout).to_string();
+                        let of: Vec<&str> = text.lines().filter(|l| ["BMS", "BundleMgr", "installd", "Installer", "CodeSign", "code_sign", "AppVerify", "HapVerify", "SignatureTools"].iter().any(|n| l.contains(n)) && [" E ", " W ", " F "].iter().any(|n| l.contains(n))).collect();
+                        for l in &of[of.len().saturating_sub(40)..] { say(&format!("hap: {l}")); }
+                    }
+                }
                 writeln!(w, "{} {t}", if t.contains("success") { "done" } else { "failed" })?;
             }
             (Some("install"), Some(n)) => {
