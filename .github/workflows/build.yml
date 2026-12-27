@@ -237,7 +237,7 @@ jobs:
       - name: Build
         run: |
           (cd rust && cargo build --release); chmod +x programs/*
-          if [ ${{ matrix.graphics }} = gpu ]; then sudo apt-get update -q > /dev/null; sudo apt-get install -y -q libepoxy-dev meson ninja-build libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri > /dev/null; gpu/build.sh programs here; fi
+          if [ ${{ matrix.graphics }} = gpu ]; then sudo apt-get update -q > /dev/null; sudo apt-get install -y -q libepoxy-dev meson ninja-build libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri mesa-vulkan-drivers > /dev/null; gpu/build.sh programs here; fi
       - name: Import
         run: |
           sudo sysctl -q vm.max_map_count=65530 # as on phones

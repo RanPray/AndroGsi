@@ -83,7 +83,7 @@ fn choose(turnip: bool) {
     for (name, value) in [("MESA_LOADER_DRIVER_OVERRIDE", "zink"), ("EGL_PLATFORM", "surfaceless"), ("MESA_SHADER_CACHE_DIR", &cache[..]),
         if computer { ("LIBGL_ALWAYS_SOFTWARE", "1") } else { ("ANDROGSI_EGL", "libEGL_turnip.so") }, if computer { ("LIBGL_KOPPER_DISABLE", "0") } else { ("ANDROGSI_GLES", "libGLESv2_turnip.so") }] {
         // Safety: nothing else in the app changes or reads these.
-        if turnip { unsafe { std::env::set_var(name, value) } } else if !computer { unsafe { std::env::remove_var(name) } }
+        if turnip { unsafe { std::env::set_var(name, value) } } else if name != "EGL_PLATFORM" || !computer { unsafe { std::env::remove_var(name) } }
     }
 }
 

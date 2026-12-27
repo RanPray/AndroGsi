@@ -89,10 +89,19 @@ install -m 755 "$HERE/../guest/target/aarch64-unknown-linux-musl/release/agent" 
 if [ -d "$HERE/../mesa/out" ]; then rm -rf lib64/egl/libGLES_mesa.so lib64/dri; cp "$HERE"/../mesa/out/egl/* lib64/egl/; cp "$HERE"/../mesa/out/*.so lib64/; fi
 cd ..; umount n; python3 "$HERE/unused.py" v
 
+# Wi-Fi starts switched off: there is no hardware behind it, and ColorOS does not survive a start of it that fails.
+SDK=$(cd "$NDK/../.." && pwd); T=$(ls -d "$SDK"/build-tools/*/ | sort -V | tail -1); mkdir -p r/res/values v/overlay
+echo '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.androgsi.overlay.settings" android:versionCode="1" android:versionName="1"><uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34" /><application android:hasCode="false" /><overlay android:targetPackage="com.android.providers.settings" android:isStatic="true" android:priority="999" /></manifest>' > r/AndroidManifest.xml
+echo '<resources><bool name="def_wifi_on">false</bool></resources>' > r/res/values/values.xml
+"$T/aapt2" compile --dir r/res -o r/res.zip
+"$T/aapt2" link -o r/raw.apk -I "$(ls "$SDK"/platforms/android-*/android.jar | sort -V | tail -1)" --manifest r/AndroidManifest.xml r/res.zip
+openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 10950 -subj /CN=AndroGsi -keyout r/k.pem -out r/c.pem 2> /dev/null; openssl pkcs8 -topk8 -nocrypt -outform DER -in r/k.pem -out r/k.pk8
+"$T/zipalign" 4 r/raw.apk r/a.apk; "$T/apksigner" sign --key r/k.pk8 --cert r/c.pem --out v/overlay/AndroGsiSettings.apk r/a.apk; rm -f v/overlay/*.idsig
+
 # The labels of the policy: every new file gets that of its folder's kind.
 label() { find "$1" -exec sh -c 'for f; do getfattr -h -n security.selinux "$f" > /dev/null 2>&1 || setfattr -h -n security.selinux -v "$0" "$f"; done' "$2" {} +; }
-label v/etc u:object_r:vendor_configs_file:s0; label v/lib64 u:object_r:same_process_hal_file:s0; label v u:object_r:vendor_file:s0
-chown 0:2000 v/bin/androgsi-* v/bin/hw/*; chmod 755 v/bin/hw/*; chown -R 0:0 v/etc/init v/etc/vintf v/etc/fstab.androgsi v/lib64
+chmod 644 v/overlay/*.apk; label v/etc u:object_r:vendor_configs_file:s0; label v/overlay u:object_r:vendor_overlay_file:s0; label v/lib64 u:object_r:same_process_hal_file:s0; label v u:object_r:vendor_file:s0
+chown 0:2000 v/bin/androgsi-* v/bin/hw/*; chmod 755 v/bin/hw/*; chown -R 0:0 v/etc/init v/etc/vintf v/etc/fstab.androgsi v/lib64 v/overlay
 chmod 644 v/etc/init/*.rc v/etc/vintf/manifest/*.xml v/etc/fstab.androgsi v/lib64/*.so v/lib64/androgsi/*.so
 (cd v; for d in bin bin/hw etc/init etc/vintf/manifest lib64/egl lib64/hw lib64/androgsi etc/permissions overlay; do echo "$d: $(ls $d | tr '\n' ' ')"; done; file bin/* bin/hw/* | grep 32-bit || true)
 mkfs.erofs -zlzma,109 -C1048576 -T0 "$OUT/libvendor.so" v | tail -3
