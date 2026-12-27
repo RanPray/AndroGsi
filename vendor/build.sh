@@ -75,10 +75,11 @@ setfattr -h -n security.selinux -v u:object_r:hal_audio_default_exec:s0 bin/hw/a
 # For the test alone: videos on the graphics card (yuv.c).
 "${CXX%++}" -O2 -Wall -o bin/androgsi-yuv "$HERE/yuv.c" -lEGL -lGLESv2 -lnativewindow
 cp -r "$HERE"/files/. .
-# New systems' lists of VNDKs hold no 34, and Android then warns about the device at each start.
+# New systems' lists of VNDKs hold no 34, and some lack a service that this side asks for and nothing here uses. Android then warns about the
+# device at each start.
 python3 - etc/vintf/compatibility_matrix.xml <<'P'
 import re, sys
-s = open(sys.argv[1]).read(); t = re.sub(r'\s*<vendor-ndk>.*?</vendor-ndk>', '', s, flags=re.S); assert s != t; open(sys.argv[1], 'w').write(t)
+s = open(sys.argv[1]).read(); t = re.sub(r'\s*<(vendor-ndk|hal)\b.*?</\1>', '', s, flags=re.S); assert s != t; print(s); open(sys.argv[1], 'w').write(t)
 P
 install -m 755 "$HERE/../guest/target/aarch64-unknown-linux-musl/release/agent" bin/androgsi-agent
 # A driver for the graphics card, if it was built.
