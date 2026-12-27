@@ -25,7 +25,9 @@ It is the sibling of Androi, which does the same with iOS, and of AndroPC, which
 | OneUI 7 (Android 15) | Lock screen, on a computer. Its home screen is being worked on |
 | HyperOS 4 (Android 17) | Home screen, on a computer. Some icons stay empty |
 | XOS 17 (Android 17) | Home screen, on a computer. It may say once that the device has an internal problem; OK closes that |
-| OriginOS 7 (Android 17, vivo PD2606) | Its own first setup, on a computer |
+| OriginOS 7 (Android 17, vivo PD2606) | Home screen, on a computer |
+| Nothing OS 4.0 (Android 16) | Its own first setup, on a computer |
+| Flyme (Android 15) | Lock screen, on a computer |
 | HarmonyOS NEXT 5.1 | Home screen, on a computer, drawn by the CPU. It refuses HAPs so far |
 
 ## What a zip has to hold
