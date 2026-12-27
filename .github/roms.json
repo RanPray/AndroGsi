@@ -11,7 +11,7 @@
   {"rom": "infinity-x-4", "graphics": "cpu", "url": "https://github.com/Doze-off/ProjectInfinity-X_gsi/releases/download/2026-12-05/Infinity-X-4.3-GSI_treble_arm64-ab-VANILLA-Official-20261205.img.xz"},
   {"rom": "xos-17", "graphics": "gpu", "slow": "https://pixeldrain.com/api/file/STGA471K"},
   {"rom": "xos-17", "graphics": "cpu", "slow": "https://pixeldrain.com/api/file/STGA471K"},
-  {"rom": "xiaomi-17-hyperos-3", "graphics": "gpu", "url": "https://cdn.cnbj1.fds.api.mi-img.com/pangu-release-artifacts/full-ota-package/pudding_global-ota_full-OS3.0.301.0.WPCMIXM-user-16.0-3df229a030.zip?GalaxyAccessKeyId=5151729087601&Expires=9223372036854775807&Signature=bxp/fMjHFdy7grmfqtirhbpS4nk="},
+  {"rom": "xiaomi-17-hyperos-3", "graphics": "gpu", "slow": "https://cdn.cnbj1.fds.api.mi-img.com/pangu-release-artifacts/full-ota-package/pudding_global-ota_full-OS3.0.301.0.WPCMIXM-user-16.0-3df229a030.zip?GalaxyAccessKeyId=5151729087601&Expires=9223372036854775807&Signature=bxp/fMjHFdy7grmfqtirhbpS4nk="},
   {"rom": "vivo-pd2606-os7", "graphics": "gpu", "slow": "https://pixeldrain.com/api/file/exzXmFjZ"},
   {"rom": "vivo-pd2606-os7", "graphics": "cpu", "slow": "https://pixeldrain.com/api/file/exzXmFjZ"},
   {"rom": "oxygenos-16", "graphics": "gpu", "url": "https://sourceforge.net/projects/mystic-gsi-updates/files/Oxygen/Oxygenos-OP595DL1-16-1763388908922-AB-20260104-MysticGSI.zip/download"},

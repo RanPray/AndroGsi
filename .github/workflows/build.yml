@@ -233,7 +233,7 @@ jobs:
         uses: actions/cache@v4
         with: {path: rom.zip, key: "${{ matrix.rom }}"}
       - if: matrix.slow && steps.rom.outputs.cache-hit != 'true'
-        run: sudo apt-get install -y -q aria2 > /dev/null; aria2c -q -x4 -s4 -o rom.zip "${{ matrix.slow }}"
+        run: sudo apt-get install -y -q aria2 > /dev/null; aria2c -q -x16 -s16 -k1M -o rom.zip "${{ matrix.slow }}"
       - name: Build
         run: |
           (cd rust && cargo build --release); chmod +x programs/*
