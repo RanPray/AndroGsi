@@ -37,9 +37,9 @@ pub fn seconds() -> Option<u64> { TOOK.lock().unwrap().or_else(|| BEGAN.lock().u
 /// Why this version of the app does not use the fast engine (inplace=on) on this phone, once it failed there. A new version tries again.
 pub fn engine_failed() -> Option<String> { crate::settings::get("engine").and_then(|v| Some(v.strip_prefix(crate::build())?.trim().to_string())) }
 /// Whether the kernel answers the ROM's programs in their own processes.
-fn fast() -> bool { std::env::var_os("ANDROGSI_ENGINE").map_or(FAST, |e| e == "fast") && engine_failed().is_none() }
-/// Not before a ROM has booted with it on a computer.
-const FAST: bool = false;
+fn fast() -> bool { std::env::var_os("ANDROGSI_ENGINE").is_none_or(|e| e == "fast") && engine_failed().is_none() }
+/// The kernel's word that one of its CPUs does not come back.
+const STUCK: &str = "detected stalls on CPUs";
 /// What the ROM's SurfaceFlinger says it draws with.
 pub fn renderer() -> Option<String> { RENDERER.lock().unwrap().clone() }
 
@@ -50,6 +50,8 @@ fn look(l: &str) {
     }
     // The kernel's own way to start again ends in a crash of its devices, and ours need a new start anyway.
     if l.contains("reboot: Restarting system") { signal(); }
+    // Later it may only have been the phone, which paused us.
+    if l.contains(STUCK) && stage() != HOME && fast() { signal(); }
     if l.contains("RenderEngine") { if let Some((_, r)) = l.split_once("renderer").and_then(|(_, r)| r.split_once(": ")) { *RENDERER.lock().unwrap() = Some(r.trim().into()); } }
 }
 
@@ -211,7 +213,7 @@ fn run(os: &Path, name: &str, (w, h): (u32, u32), density: u32) -> io::Result<()
         if !STOPPED.load(Relaxed) && !off && (fast || reboot) && RETRIES.fetch_update(Relaxed, Relaxed, |n| if home { Some(3) } else { n.checked_sub(1) }).is_ok() {
             // A ROM that starts again on its own word may do so once. Anything else is the engine's fault until the usual one fails too.
             if fast && !(reboot && (home || RETRIES.load(Relaxed) == 2)) {
-                let e = if !why.is_empty() { why.clone() } else if reboot { "the ROM restarted twice".into() } else { "the kernel was killed".into() };
+                let e = if !why.is_empty() { why.clone() } else if reboot { "the ROM restarted twice".into() } else if CONSOLE.lock().unwrap().iter().any(|l| l.contains(STUCK)) { "a CPU stopped during the start".into() } else { "the kernel was killed".into() };
                 crate::settings::set("engine", &format!("{} {}", crate::build(), e.chars().take(120).collect::<String>()));
             }
             CONSOLE.lock().unwrap().clear();

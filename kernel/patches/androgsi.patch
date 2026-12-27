@@ -2848,10 +2848,10 @@ index e40bc4559..cc621602a 100644
  	/* unreachable */
 diff --git a/arch/um/os-Linux/skas/visit.c b/arch/um/os-Linux/skas/visit.c
 new file mode 100644
-index 000000000..03b597c5e
+index 000000000..1a9565bbd
 --- /dev/null
 +++ b/arch/um/os-Linux/skas/visit.c
-@@ -0,0 +1,861 @@
+@@ -0,0 +1,863 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * The kernel answers a program in the program's own process (inplace=on).
@@ -3702,6 +3702,8 @@ index 000000000..03b597c5e
 +	if (!using_seccomp)
 +		panic("inplace=on needs seccomp=on");
 +	k_pid = syscall(__NR_getpid);
++	/* As in a stub, see there. Each S gets it from here. */
++	stub_arch_init();
 +	vdso_start = getauxval(AT_SYSINFO_EHDR);
 +	visit_mask = ~(1UL << (IPI_SIGNAL - 1) | 1UL << (SIGSEGV - 1) | 1UL << (SIGBUS - 1) |
 +		       1UL << (SIGILL - 1) | 1UL << (SIGFPE - 1) | 1UL << (SIGTRAP - 1));
