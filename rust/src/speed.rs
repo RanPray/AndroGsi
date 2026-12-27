@@ -34,9 +34,14 @@ pub fn tell() {
     if crate::settings::get("fps").is_none() { return; }
     // "virgl (Adreno (TM) 825)" is the phone's own.
     let by = crate::machine::renderer().unwrap_or_default();
-    let by = by.strip_prefix("virgl (").map_or("CPU".into(), |g| g.trim_end_matches(')').replace(" (TM)", ""));
+    let by = by.strip_prefix("virgl (").map_or("CPU".into(), short);
     *LINE.lock().unwrap() = meter(n, s, &by);
     crate::wake();
+}
+/// "zink Vulkan 1.4(Turnip Adreno (TM) 825 (MESA_TURNIP))" is Mesa's word for its own driver on the same GPU.
+pub fn short(gpu: &str) -> String {
+    let g = gpu.replace(" (TM)", "");
+    match g.find("Turnip ") { Some(i) => g[i..].split(" (").next().unwrap_or("Turnip").trim_end_matches(')').into(), None => g.trim_end_matches(')').into() }
 }
 /// That line for `n` pictures in `s` seconds. The ROM draws only what changes: a still screen has no rate. As Androi's.
 pub fn meter(n: u32, s: f32, driver: &str) -> String {
@@ -124,6 +129,10 @@ pub fn phone() -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn names_of_a_gpu() {
+        for (long, short) in [("Adreno (TM) 825)", "Adreno 825"), ("zink Vulkan 1.4(Turnip Adreno (TM) 825 (MESA_TURNIP)))", "Turnip Adreno 825"), ("Mali-G720-Immortalis MC12)", "Mali-G720-Immortalis MC12")] { assert_eq!(super::short(long), short); }
+    }
     #[test]
     fn the_phones_costs() { let t = super::phone(); assert!(t.contains("CPUs [") && !t.contains("NaN"), "{t}"); println!("{t}"); }
     #[test]

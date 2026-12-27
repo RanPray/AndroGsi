@@ -11,6 +11,9 @@ get() { curl -sSfL --retry 3 -o "$1" "$2"; echo "$3  $1" | sha256sum -c -; mkdir
 get epoxy.tar.gz $U/libe/libepoxy/libepoxy_1.5.10.orig.tar.gz a7ced37f4102b745ac86d6a70a9da399cc139ff168ba6b8002b4d8d43c900c15 epoxy
 get virgl.tar.bz2 $U/v/virglrenderer/virglrenderer_1.0.0.orig.tar.bz2 b27b9b84c3a9ab62f87152e624914f150c6e582d0798b06d80d91e4a8aab3705 virgl
 
+# Which OpenGL ES the functions come from is the app's choice (rust/src/virgl.rs): the phone's, or Mesa's on Turnip.
+sed -i -E 's/^#define (GLX_LIB|GLES2_LIB) "libGLESv2.so"$/#define \1 (getenv("ANDROGSI_GLES") ? getenv("ANDROGSI_GLES") : "libGLESv2.so")/; s/^#define EGL_LIB "libEGL.so"$/#define EGL_LIB (getenv("ANDROGSI_EGL") ? getenv("ANDROGSI_EGL") : "libEGL.so")/' epoxy/src/dispatch_common.c
+[ "$(grep -c 'getenv("ANDROGSI_' epoxy/src/dispatch_common.c)" -ge 3 ]
 # Planar YUV pictures, as videos are, from the memory of the guest.
 patch -s -d virgl -p1 < "$HERE/androgsi.patch"
 # Blending with two colours of one shader: Adreno's OpenGL ES says it can, and then refuses the program. Without it Mesa offers it to no one.

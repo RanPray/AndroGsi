@@ -128,3 +128,5 @@ Android hat sein Prozesslimit behalten
 Android lässt das ROM alle seine Programme ausführen
 Hintergrund-Apps geschlossen. Frei gewordener Speicher:
 Steht still
+GPU-Treiber
+Der des Handys

@@ -61,8 +61,8 @@ pub struct Ui {
 }
 
 /// The settings that a tap moves on, and the values they can have; "" is how they come.
-const CHOICES: [(&str, &[&str]); 7] = [("ram", &["", "3", "4", "6", "8"]), ("cpus", &["", "2", "4", "6"]), ("quality", &["", "high", "low"]), ("interface", &["", "large", "small"]), ("hz", &["", "90", "120", "30"]),
-    ("clock", &["", "full", "max"]), ("gpu_clock", &["", "full", "max"])];
+const CHOICES: [(&str, &[&str]); 8] = [("ram", &["", "3", "4", "6", "8"]), ("cpus", &["", "2", "4", "6"]), ("quality", &["", "high", "low"]), ("interface", &["", "large", "small"]), ("hz", &["", "90", "120", "30"]),
+    ("clock", &["", "full", "max"]), ("gpu_clock", &["", "full", "max"]), ("driver", &["", "turnip"])];
 
 pub fn gb(n: u64) -> String { format!("{:.1} GB", n as f64 / 1e9) }
 
@@ -296,7 +296,7 @@ impl Ui {
                 #[cfg(target_os = "android")]
                 crate::android::ask_background();
             }
-            Action::Next(i) => { let (name, all) = CHOICES[i]; settings::next(name, all); if i < 5 { self.next_start(); } }
+            Action::Next(i) => { let (name, all) = CHOICES[i]; settings::next(name, all); if i < 5 || name == "driver" { self.next_start(); } }
             Action::Gpu(on) => { settings::set("gpu", if on { "" } else { "off" }); self.next_start(); }
             Action::Toggle(name) => { settings::set(name, if settings::get(name).is_none() { "on" } else { "" }); if name == "light" { self.next_start(); } }
             Action::Languages => self.go(Screen::Languages),
@@ -574,13 +574,16 @@ impl Ui {
         let gpu = settings::accelerated() && crate::virgl::offered();
         let quality = format!("{} · {}p", match &get("quality")[..] { "low" => tr!("Low"), "high" => tr!("Sharp"), _ => tr!("Standard") }, settings::screen().0);
         let size = match &get("interface")[..] { "small" => tr!("Small"), "large" => tr!("Large"), _ => tr!("Normal") };
-        let y = self.group(d, x, y, w, tr!("Speed"), &[
+        let mut rows = vec![
             Row::Switch("play", tr!("Fewer animations, no blur"), !get("light").is_empty(), Action::Toggle("light")),
             Row::Value("memory-stick", tr!("RAM for the ROM"), ram, Action::Next(0)),
             Row::Value("cpu", tr!("CPU cores"), cpus, Action::Next(1)),
             Row::Switch("monitor-smartphone", tr!("Draw with the phone's GPU"), gpu, if crate::virgl::offered() { Action::Gpu(!gpu) } else { Action::None }),
             Row::Value("shield-check", tr!("Root"), if crate::root::wanted() != (0, 0) { tr!("On") } else { tr!("CPU and GPU clocks, process limit") }.into(), Action::Root),
-        ], "");
+        ];
+        // Only where it can change something.
+        if gpu && crate::virgl::turnip_offered(&self.gpu) { rows.insert(4, Row::Value("cpu", tr!("GPU driver"), if get("driver").is_empty() { tr!("The phone's own") } else { "Turnip" }.into(), Action::Next(7))); }
+        let y = self.group(d, x, y, w, tr!("Speed"), &rows, "");
         let y = self.group(d, x, y, w, tr!("Display"), &[
             Row::Value("image", tr!("Rendering quality"), quality, Action::Next(2)),
             Row::Value("smartphone", tr!("Interface size"), size.into(), Action::Next(3)),

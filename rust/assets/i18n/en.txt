@@ -128,3 +128,5 @@ Android kept its process limit
 Android lets the ROM run all its programs
 Background apps closed. Memory freed:
 Still
+GPU driver
+The phone's own

@@ -128,3 +128,5 @@ Android tetap memasang batas prosesnya
 Android mengizinkan ROM menjalankan semua programnya
 Aplikasi latar belakang ditutup. Memori yang lega:
 Diam
+Driver GPU
+Bawaan HP

@@ -128,3 +128,5 @@ O Android manteve o limite de processos
 O Android deixa a ROM executar todos os programas
 Apps em segundo plano fechados. Memória liberada:
 Parado
+Driver da GPU
+O do telefone

@@ -128,3 +128,5 @@ Android ha mantenuto il suo limite di processi
 Android lascia che la ROM esegua tutti i suoi programmi
 App in background chiuse. Memoria liberata:
 Fermo
+Driver GPU
+Quello del telefono

@@ -128,3 +128,5 @@ Android işlem sınırını korudu
 Android, ROM'un tüm programlarını çalıştırmasına izin veriyor
 Arka plan uygulamaları kapatıldı. Boşalan bellek:
 Durağan
+GPU sürücüsü
+Telefonun kendisi

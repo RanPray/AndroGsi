@@ -128,3 +128,5 @@ Android vẫn giữ giới hạn tiến trình
 Android cho ROM chạy mọi chương trình
 Đã đóng ứng dụng nền. Bộ nhớ được giải phóng:
 Đứng yên
+Trình điều khiển GPU
+Của điện thoại

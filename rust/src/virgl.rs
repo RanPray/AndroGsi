@@ -21,11 +21,11 @@ struct Callbacks {
 }
 
 unsafe extern "C" fn fence(_: *mut c_void, _: u32) {}
-unsafe extern "C" fn create(_: *mut c_void, _: c_int, w: *const Wanted) -> *mut c_void { EGL.get().map_or(std::ptr::null_mut(), |e| unsafe { e.context(&*w) }) }
-unsafe extern "C" fn destroy(_: *mut c_void, c: *mut c_void) { if let Some(e) = EGL.get() { unsafe { (e.api.eglDestroyContext)(e.display, c); } } }
+unsafe extern "C" fn create(_: *mut c_void, _: c_int, w: *const Wanted) -> *mut c_void { egl().map_or(std::ptr::null_mut(), |e| unsafe { e.context(&*w) }) }
+unsafe extern "C" fn destroy(_: *mut c_void, c: *mut c_void) { if let Some(e) = egl() { unsafe { (e.api.eglDestroyContext)(e.display, c); } } }
 unsafe extern "C" fn current(_: *mut c_void, _: c_int, c: *mut c_void) -> c_int {
     let none = std::ptr::null_mut();
-    EGL.get().map_or(-1, |e| unsafe { (e.api.eglMakeCurrent)(e.display, none, none, c) as c_int - 1 })
+    egl().map_or(-1, |e| unsafe { (e.api.eglMakeCurrent)(e.display, none, none, c) as c_int - 1 })
 }
 unsafe extern "C" fn say(level: c_int, text: *const c_char, _: *mut c_void) {
     // Errors and warnings; the rest is a line for each step.
@@ -63,14 +63,36 @@ struct Egl { api: EglApi, display: *mut c_void, config: *mut c_void }
 // Safety: EGL's display and configurations may be used on any thread.
 unsafe impl Send for Egl {}
 unsafe impl Sync for Egl {}
-static EGL: std::sync::OnceLock<Egl> = std::sync::OnceLock::new();
+/// The one in use. One for each choice of a driver stays for good: EGL's displays do, too.
+static EGL: std::sync::atomic::AtomicPtr<Egl> = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+fn egl() -> Option<&'static Egl> { unsafe { EGL.load(SeqCst).as_ref() } }
+
+/// Mesa's Turnip instead of the phone's own driver, with Mesa's OpenGL ES on it (turnip/build.sh). Only Adreno GPUs know it.
+pub fn turnip_offered(gpu: &str) -> bool {
+    #[cfg(target_os = "android")]
+    return gpu.contains("Adreno") && std::path::Path::new(&format!("{}/libEGL_turnip.so", crate::android::native_dir())).exists();
+    #[cfg(not(target_os = "android"))]
+    gpu.contains("Adreno")
+}
+/// Has the libraries that are loaded next take the driver that is chosen: Mesa and libepoxy (gpu/build.sh) look here.
+fn choose(turnip: bool) {
+    let cache = crate::data_dir().join("shaders").to_string_lossy().into_owned();
+    // On a computer without an Adreno: the same OpenGL ES on Mesa's Vulkan for the CPU.
+    let computer = cfg!(not(target_os = "android"));
+    for (name, value) in [("MESA_LOADER_DRIVER_OVERRIDE", "zink"), ("EGL_PLATFORM", "surfaceless"), ("MESA_SHADER_CACHE_DIR", &cache[..]),
+        if computer { ("LIBGL_ALWAYS_SOFTWARE", "1") } else { ("ANDROGSI_EGL", "libEGL_turnip.so") }, if computer { ("LIBGL_KOPPER_DISABLE", "0") } else { ("ANDROGSI_GLES", "libGLESv2_turnip.so") }] {
+        // Safety: nothing else in the app changes or reads these.
+        if turnip { unsafe { std::env::set_var(name, value) } } else if !computer { unsafe { std::env::remove_var(name) } }
+    }
+}
 
 impl Egl {
-    fn open() -> Option<Egl> {
+    fn open(turnip: bool) -> Option<Egl> {
+        choose(turnip);
         let none = std::ptr::null_mut();
         unsafe {
-            let lib = libc::dlopen(if cfg!(target_os = "android") { c"libEGL.so" } else { c"libEGL.so.1" }.as_ptr(), libc::RTLD_NOW);
-            if lib.is_null() { return None; }
+            let lib = libc::dlopen(if cfg!(target_os = "android") && turnip { c"libEGL_turnip.so" } else if cfg!(target_os = "android") { c"libEGL.so" } else { c"libEGL.so.1" }.as_ptr(), libc::RTLD_NOW);
+            if lib.is_null() { log::error!("virgl: {}", std::ffi::CStr::from_ptr(libc::dlerror()).to_string_lossy()); return None; }
             let api = EglApi::load(lib)?;
             let display = (api.eglGetDisplay)(none);
             let (mut config, mut n) = (none, 0);
@@ -140,22 +162,40 @@ fn trying() -> std::path::PathBuf { crate::data_dir().join("gpu-trying") }
 pub fn usable() -> bool {
     if !crate::settings::accelerated() || !offered() { return false; }
     if trying().exists() {
-        log::error!("virgl: the app ended while it drew its first pictures the last time, so the CPU draws now. Settings can turn it on again");
-        crate::settings::set("gpu", "off");
         let _ = std::fs::remove_file(trying());
-        return false;
+        if crate::settings::get("driver").is_some() {
+            log::error!("virgl: the app ended while Turnip drew its first pictures the last time, so the phone's own driver draws now");
+            crate::settings::set("driver", "");
+        } else {
+            log::error!("virgl: the app ended while it drew its first pictures the last time, so the CPU draws now. Settings can turn it on again");
+            crate::settings::set("gpu", "off");
+            return false;
+        }
     }
     let name = CString::new(library()).unwrap();
     let lib = unsafe { libc::dlopen(name.as_ptr(), libc::RTLD_NOW) };
     if !lib.is_null() { unsafe { libc::dlclose(lib); } } else { log::info!("virgl: not there, the system draws with the CPU"); return false; }
-    if EGL.get().is_none() { match Egl::open() { Some(e) => { let _ = EGL.set(e); } None => { log::error!("virgl: no OpenGL ES 3"); return false; } } }
-    true
+    let turnip = crate::settings::get("driver").is_some();
+    static OPEN: std::sync::Mutex<[Option<&'static Egl>; 2]> = std::sync::Mutex::new([None; 2]);
+    let mut open = OPEN.lock().unwrap();
+    for t in if turnip { &[true, false][..] } else { &[false] } {
+        match open[*t as usize].or_else(|| Some(&*Box::leak(Box::new(Egl::open(*t)?)))) {
+            Some(e) => {
+                open[*t as usize] = Some(e);
+                choose(*t);
+                EGL.store(std::ptr::from_ref(e).cast_mut(), SeqCst);
+                return true;
+            }
+            None => log::error!("virgl: no OpenGL ES 3 {}", if *t { "on Turnip, so the phone's own driver draws" } else { "here" }),
+        }
+    }
+    false
 }
 
 impl Drop for Virgl {
     fn drop(&mut self) {
         // The library goes, too: what its cleanup leaves behind made some later starts draw nothing but black.
-        unsafe { (self.api.cleanup)(std::ptr::null_mut()); if let Some(e) = EGL.get() { (e.api.eglReleaseThread)(); } libc::dlclose(self.lib); }
+        unsafe { (self.api.cleanup)(std::ptr::null_mut()); if let Some(e) = egl() { (e.api.eglReleaseThread)(); } libc::dlclose(self.lib); }
         TAKEN.store(false, SeqCst);
     }
 }
@@ -180,7 +220,7 @@ impl Virgl {
             let r = (v.api.init)((&raw mut *v.calls).cast(), 0, &mut *v.calls);
             if r != 0 { log::error!("virgl: cannot start: {r}"); return None; }
             (v.api.force_ctx_0)();
-            let f = EGL.get().map_or(std::ptr::null_mut(), |e| (e.api.eglGetProcAddress)(c"glGetString".as_ptr()));
+            let f = egl().map_or(std::ptr::null_mut(), |e| (e.api.eglGetProcAddress)(c"glGetString".as_ptr()));
             if !f.is_null() {
                 let t = std::mem::transmute::<*mut c_void, unsafe extern "C" fn(u32) -> *const c_char>(f)(0x1F01);
                 if !t.is_null() { *NAME.lock().unwrap() = std::ffi::CStr::from_ptr(t).to_string_lossy().into_owned(); }

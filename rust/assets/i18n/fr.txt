@@ -128,3 +128,5 @@ Android a gardé sa limite de processus
 Android laisse la ROM lancer tous ses programmes
 Applications en arrière-plan fermées. Mémoire libérée :
 Immobile
+Pilote GPU
+Celui du téléphone

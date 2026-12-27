@@ -68,6 +68,23 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: {name: mesa, path: mesa/out}
 
+  # Another driver for Adreno GPUs, which the app offers beside the phone's own.
+  turnip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with: {path: turnip/out, key: "turnip-${{ hashFiles('turnip/*') }}"}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q > /dev/null; sudo apt-get install -y -q ninja-build pkg-config bison flex glslang-tools > /dev/null
+          python3 -m pip install -q --user --break-system-packages meson mako pyyaml packaging
+          NDK=$(ls -d "$ANDROID_HOME"/ndk/*/ | sort -V | tail -1); export NDK="${NDK%/}" PATH="$HOME/.local/bin:$PATH"
+          turnip/build.sh turnip/out
+      - uses: actions/upload-artifact@v4
+        with: {name: turnip, path: turnip/out}
+
   # What takes the place of a phone's vendor partition and boot image, cached by what goes into it.
   vendor:
     needs: mesa
@@ -98,7 +115,7 @@ jobs:
         with: {name: vendor, path: vendor/out}
 
   app:
-    needs: [kernel, gpu, vendor]
+    needs: [kernel, gpu, turnip, vendor]
     if: ${{ !cancelled() && needs.kernel.result == 'success' && needs.vendor.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
@@ -143,10 +160,14 @@ jobs:
       - uses: actions/download-artifact@v4
         if: needs.gpu.result == 'success'
         with: {name: gpu, path: gpu/out}
+      - uses: actions/download-artifact@v4
+        if: needs.turnip.result == 'success'
+        with: {name: turnip, path: turnip/out}
       - name: APK
         run: |
           mkdir -p app/src/main/assets; mv app/src/main/jniLibs/arm64-v8a/*.txt.gz app/src/main/assets/
           if [ -d gpu/out ]; then cp gpu/out/*.so app/src/main/jniLibs/arm64-v8a/; cp gpu/out/gpu-licenses.txt app/src/main/assets/; fi
+          if [ -d turnip/out ]; then cp turnip/out/*.so app/src/main/jniLibs/arm64-v8a/; cp turnip/out/turnip-licenses.txt app/src/main/assets/; fi
           NDK=$(ls -d "$ANDROID_HOME"/ndk/*/ | sort -V | tail -1); export ANDROID_NDK_HOME="${NDK%/}"
           (cd rust && cargo ndk -t arm64-v8a --platform 28 -o ../app/src/main/jniLibs build --release --lib)
           ls -la app/src/main/jniLibs/arm64-v8a

@@ -1,0 +1,53 @@
+--- a/src/gallium/drivers/zink/zink_screen.c
++++ b/src/gallium/drivers/zink/zink_screen.c
+@@ -80,6 +80,10 @@
+ #define VK_LIBNAME "@rpath/libvulkan.1.dylib"
+ #elif defined(HAVE_ANDROID_PLATFORM)
+ #define VK_LIBNAME "libvulkan.so"
++#elif DETECT_OS_ANDROID
++/* AndroGsi: Turnip itself, which lies beside this library, without Android's loader in between. */
++#define VK_LIBNAME "libvulkan_freedreno.so"
++#define ZINK_ICD 1
+ #else
+ #define VK_LIBNAME "libvulkan.so.1"
+ #endif
+@@ -3800,10 +3804,15 @@
+       goto fail;
+    }
+ 
++#ifdef ZINK_ICD
++   screen->vk_GetInstanceProcAddr = (PFN_vkGetInstanceProcAddr)util_dl_get_proc_address(screen->loader_lib, "vk_icdGetInstanceProcAddr");
++   if (!screen->vk_GetInstanceProcAddr) {
++#else
+    screen->vk_GetInstanceProcAddr = (PFN_vkGetInstanceProcAddr)util_dl_get_proc_address(screen->loader_lib, "vkGetInstanceProcAddr");
+    screen->vk_GetDeviceProcAddr = (PFN_vkGetDeviceProcAddr)util_dl_get_proc_address(screen->loader_lib, "vkGetDeviceProcAddr");
+    if (!screen->vk_GetInstanceProcAddr ||
+        !screen->vk_GetDeviceProcAddr) {
++#endif
+       if (!screen->driver_name_is_inferred)
+          mesa_loge("ZINK: failed to get proc address");
+       goto fail;
+@@ -3834,6 +3843,11 @@
+    screen->instance = instance;
+    screen->instance_info = &instance_info;
+    simple_mtx_unlock(&instance_lock);
++#ifdef ZINK_ICD
++   screen->vk_GetDeviceProcAddr = (PFN_vkGetDeviceProcAddr)screen->vk_GetInstanceProcAddr(screen->instance, "vkGetDeviceProcAddr");
++   if (!screen->vk_GetDeviceProcAddr)
++      goto fail;
++#endif
+ 
+    if (zink_debug & ZINK_DEBUG_VALIDATION) {
+       if (!screen->instance_info->have_layer_KHRONOS_validation &&
+--- a/src/egl/drivers/dri2/platform_surfaceless.c
++++ b/src/egl/drivers/dri2/platform_surfaceless.c
+@@ -389,7 +389,8 @@
+     */
+    driver_loaded = surfaceless_probe_device(disp, disp->Options.ForceSoftware,
+                                             disp->Options.Zink);
+-   if (!driver_loaded && disp->Options.ForceSoftware) {
++   /* AndroGsi: Zink needs no DRM device, and Android shows an app none. */
++   if (!driver_loaded && (disp->Options.ForceSoftware || disp->Options.Zink)) {
+       _eglLog(_EGL_DEBUG, "Falling back to surfaceless swrast without DRM.");
+       driver_loaded = surfaceless_probe_device_sw(disp);
+    }

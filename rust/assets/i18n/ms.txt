@@ -128,3 +128,5 @@ Android mengekalkan had prosesnya
 Android membenarkan ROM menjalankan semua programnya
 Aplikasi latar belakang ditutup. Memori dibebaskan:
 Pegun
+Pemacu GPU
+Asal telefon

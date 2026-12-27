@@ -88,6 +88,7 @@ The kernel has Android's binder and SELinux. SELinux only warns and never refuse
 | `vendor/` | Makes the vendor side |
 | `mesa/` | Builds the ROM's OpenGL driver |
 | `gpu/` | Builds virglrenderer, which runs the ROM's OpenGL on the phone's |
+| `turnip/` | Builds Turnip and Zink, the other driver that Adreno phones can choose |
 | `kernel/` | Our options and patches for Linux, and the script that builds it |
 | `app/` | The Android side: file picker, notification, manifest |
 
@@ -117,6 +118,7 @@ AndroGsi is GPL-3.0, see [LICENSE](LICENSE). Copyright (C) 2026 RanPray and the 
 | Mesa's virgl, the ROM's OpenGL driver | [Mesa](https://mesa3d.org) | MIT and others. Notices are in the vendor image |
 | Kernel | [Linux](https://kernel.org), and its User-Mode port to ARM64, [linux-um-arm64](https://github.com/ProSteve123GH/linux-um-arm64) | GPL-2.0. A program of its own; its source is the commit named in `kernel/build.sh` plus `kernel/patches` |
 | virglrenderer, the ROM's OpenGL on the phone's GPU | [virglrenderer](https://gitlab.freedesktop.org/virgl/virglrenderer) and [libepoxy](https://github.com/anholt/libepoxy) | MIT. Notices are in the APK, `assets/gpu-licenses.txt` |
+| Turnip and Zink, the other driver for Adreno GPUs | [Mesa](https://gitlab.freedesktop.org/mesa/mesa), at the commit that Androi uses; `turnip/androgsi.patch` | MIT. Notices are in the APK, `assets/turnip-licenses.txt` |
 | Share the log (`LogShare.java`, `LogProvider.java`) | Androi, adapted from [iDroid](https://github.com/tiann/iDroid) | GPL-3.0 |
 | Inter, JetBrains Mono | Their project authors | SIL OFL 1.1, beside the fonts |
 | Icons | Lucide | ISC, beside the icons |
