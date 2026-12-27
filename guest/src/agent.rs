@@ -117,8 +117,19 @@ fn watch() {
     files.extend(["/apex/com.android.art/lib64/libart.so", "/apex/com.android.runtime/lib64/bionic/libc.so", "/system/lib64/libandroid_runtime.so", "/system/lib64/libhwui.so", "/system/lib64/libbinder.so"].map(std::path::PathBuf::from));
     let mut known: Vec<_> = files.into_iter().filter_map(|p| Some((std::fs::read(&p).ok()?, p))).collect();
     say(&format!("watch: {} files, {} MB", known.len(), known.iter().map(|k| k.0.len()).sum::<usize>() >> 20));
+    let (mut zygote, mut shown) = (prop("init.svc_debug_pid.zygote"), 0);
     for round in 0.. {
         std::thread::sleep(Duration::from_secs(2));
+        // Why Android starts again and again, also where logcat goes quiet after its first answer (vivo's).
+        let now = prop("init.svc_debug_pid.zygote");
+        if now != zygote && shown < 3 {
+            shown += 1;
+            let log = Command::new("/system/bin/logcat").args(["-d", "-b", "main,system,crash", "-v", "brief", "-t", "1500", "*:I"]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+            let ours: Vec<_> = log.lines().filter(|l| l.contains(&format!("({zygote:>5})")) || ["F/", "E/AndroidRuntime", "E/Zygote", "DEBUG"].iter().any(|t| l.contains(t))).collect();
+            say(&format!("watch: zygote {zygote} is {now} now; {} lines, {} of it", log.lines().count(), ours.len()));
+            for l in &ours[ours.len().saturating_sub(200)..] { say(&format!("log: {l}")); }
+        }
+        zygote = now;
         for (was, path) in &mut known {
             let Ok(now) = std::fs::read(&*path) else { continue };
             let bad: Vec<_> = (0..was.len().min(now.len())).step_by(4096).filter(|&at| was[at..(at + 4096).min(was.len())] != now[at..(at + 4096).min(now.len())]).collect();
