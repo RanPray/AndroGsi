@@ -172,10 +172,10 @@ jobs:
       - run: |
           chmod +x programs/*; lscpu | grep -E "Model name|^CPU\(s\)"; ulimit -c unlimited
           sudo sysctl -q kernel.core_pattern=$PWD/core.%p vm.max_map_count=65530 # as on phones
-          for t in threads stress files memory; do
+          for t in threads stress files remap memory; do
             mkdir -p $t/{dev,proc}; gcc -O2 -static -pthread -o $t/init kernel/test/$t.c; sudo mknod $t/dev/console c 5 1; (cd $t; find . | cpio -o -H newc --quiet) > $t.cpio
           done
-          for n in inplace=on stubs=8 stubs=1; do for t in threads stress files memory full; do
+          for n in inplace=on stubs=8 stubs=1; do for t in threads stress files remap memory full; do
             M=1G; [ $t = memory ] && M=160M; [ $t = full ] && M=7970M && cp memory.cpio full.cpio
             echo "== $t, $n"; rm -f disk.img; truncate -s 400M disk.img; mke2fs -q -t ext4 disk.img; timeout -s KILL 60 programs/libkernel.so mem=$M ncpus=4 ubda=disk.img seccomp=on pin=on $n "stub_exe=$PWD/programs/libstub.so" uml_dir=. umid=t initrd=$t.cpio con=null ssl=null ssl0=null,fd:1 console=ttyS0 < /dev/null > t.txt 2>&1 || true
             sed -n '/Run .init/,$p' t.txt | head -50; grep -q ": right" t.txt || BAD="$BAD $t/$n"; pkill -9 -f programs/libkernel.so || true
@@ -227,7 +227,7 @@ jobs:
           export ANDROGSI_DATA=$PWD/data ANDROGSI_KERNEL=$PWD/programs EGL_PLATFORM=surfaceless LD_LIBRARY_PATH=$PWD/programs ANDROGSI_ARGS="androgsi.test androidboot.androgsi.test=1${{ contains(github.event.head_commit.message, '[poison]') && ' page_poison=1' || '' }}" ANDROGSI_ENGINE=${{ contains(github.event.head_commit.message, '[usual]') && 'usual' || 'fast' }}
           curl -sSfL --retry 3 -o test.apk https://f-droid.org/F-Droid.apk
           boot() {
-            for o in ready "battery 57 3 0 312" "wait 60" "apk test.apk" "wait 30" "tap 477 1425" "wait 30" "swipe 360 1500 360 300" "wait 45" "key 172" "wait 45" $(seq 20) end; do case "$o" in [0-9]*) printf "swipe 360 1300 360 500\nwait 1\nswipe 360 500 360 1300\nwait 1\n";; *) echo "$o";; esac; done |
+            for o in ready "battery 57 3 0 312" "wait 60" "apk test.apk" "wait 30" "tap 477 1425" "wait 30" "key 143" "wait 3" "swipe 360 1500 360 300" "wait 45" "key 172" "wait 45" $(seq 20) end; do case "$o" in [0-9]*) printf "swipe 360 1300 360 500\nwait 1\nswipe 360 500 360 1300\nwait 1\n";; *) echo "$o";; esac; done |
               TZ=Asia/Jakarta timeout -s KILL 940 rust/target/release/androgsi-cli boot 900 "$1" > "$1/run.txt" 2>&1 || true
           }
           # First with the kernel of an older run (roms.json), on the same computer: they differ too much to compare two.

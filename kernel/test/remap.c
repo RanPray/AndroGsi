@@ -15,7 +15,7 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
-#define PAGES 1200L
+#define PAGES 1600L /* more than a page table */ 
 #define SIZE (PAGES * 4096)
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec / 1e9; }
 static unsigned long *base; static atomic_int moved, stop;
@@ -35,8 +35,8 @@ static int child(int fd, int n) {
     usleep(1000 + n * 700);
     unsigned long *m = mmap(0, SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0); if (m == MAP_FAILED) return 1;
     for (long p = n % 5; p < PAGES; p += 5) m[p * 512 + 9] = 3UL << 32 | (p * 512 + 9);
-    /* In pieces, as there is one for each part of the boot image. */
-    for (long p = 0; p < PAGES; p += 100) if (mremap(m + p * 512, 100 * 4096, 100 * 4096, MREMAP_MAYMOVE | MREMAP_FIXED, base + p * 512) != base + p * 512) { printf("WRONG mremap\n"); return 1; }
+    /* In pieces, as there is one for each part of the boot image: some within a page table, one over whole ones. */
+    for (long p = 0, k; p < PAGES; p += k) if (k = p < 100 ? 25 : PAGES - p, mremap(m + p * 512, k * 4096, k * 4096, MREMAP_MAYMOVE | MREMAP_FIXED, base + p * 512) != base + p * 512) { printf("WRONG mremap\n"); return 1; }
     moved = 1; usleep(5000); stop = 1;
     for (int i = 0; i < 3; i++) { pthread_join(t[i], &r); sum += (long)r; }
     for (long p = 0; p < PAGES; p++) if (base[p * 512 + 9] >> 32 != (p % 5 == n % 5 ? 3 : 2)) sum++;

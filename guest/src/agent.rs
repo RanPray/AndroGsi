@@ -81,37 +81,20 @@ fn harmony() -> ! {
         while param(name) != "true" { std::thread::sleep(Duration::from_secs(1)); }
         say(&format!("stage {stage}"));
     }
-    // The phone's own lock turns the screen off. The lock screen goes dark after seconds whatever it is told, so it is swiped away.
-    let size = std::fs::read_dir("/sys/class/drm").into_iter().flatten().flatten().find_map(|e| {
-        let modes = std::fs::read_to_string(e.path().join("modes")).ok()?;
-        let (w, h) = modes.lines().next()?.split_once('x')?;
-        Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?))
-    });
-    let (w, h) = size.unwrap_or((720, 1600));
+    // The phone's own lock turns the screen off.
     run("/system/bin/power-shell", &["timeout", "-o", "2147483647"]);
-    for _ in 0..3 {
-        run("/system/bin/power-shell", &["wakeup"]);
-        std::thread::sleep(Duration::from_secs(2));
-        let [x, from, to] = [w / 2, h * 9 / 10, h / 5].map(|v| v.to_string());
-        say(&format!("unlock: {}", run("/system/bin/uinput", &["-T", "-m", &x, &from, &x, &to, "400"])));
-        std::thread::sleep(Duration::from_secs(4));
-    }
+    run("/system/bin/power-shell", &["wakeup"]);
     if test {
         std::thread::spawn(|| {
             let sh = |line: &str| if let Ok(o) = Command::new("/system/bin/sh").args(["-c", line]).output() { String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).lines().for_each(|l| say(&format!("test: {l}"))); };
-            for line in ["hilog -r; power-shell wakeup; sleep 1; uinput -T -m 360 1440 360 320 400; sleep 3; hilog -x | grep -vE 'ffrt|DE N|resource_schedule' | cut -c1-260 | head -700",
-                "uitest uiInput swipe 360 1400 360 300 2000; echo uitest $?", "uitest dumpLayout -p /data/local/tmp/l.json; echo dump $?; head -c 6000 /data/local/tmp/l.json",
-                "hidumper -ls | head -c 3000; echo hidumper $?", "hidumper -s WindowManagerService -a '-a' | head -60", "hidumper -s ScreenlockService -a '-h' | head -20; hidumper -s MultimodalInput -a '-d' | head -40",
-                "param get | grep -iE 'oobe|setup|provision|lock|mmitest|factory|runmode' | head -40", "aa dump -a | grep -iE 'ability name|state #|bundle name' | head -60"] {
-                sh(&format!("timeout 40 sh -c \"{}\" 2>&1", line.replace('$', "\\$")));
-            }
             // The way of a HAP, with one that has its maker's signature.
             sh("cp $(ls /system/app/Calculator/*.hap | head -1) /data/local/tmp/t.hap; chmod 644 /data/local/tmp/t.hap; ls -l /data/local/tmp/t.hap");
             say(&format!("test: hap: {:?}", Command::new("/system/bin/bm").args(["install", "-r", "-p", "/data/local/tmp/t.hap"]).uid(2000).gid(2000).output().map(|o| String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).to_string())));
-            std::thread::sleep(Duration::from_secs(20));
-            sh("aa start -b com.huawei.hmsapp.appgallery -a MainAbility; bm dump -n com.huawei.hmsapp.appgallery | grep -E 'versionName|\"mainEntry|appProvisionType|\"mainAbility' | head");
-            std::thread::sleep(Duration::from_secs(40));
-            sh("aa dump -l | head -30; ping -c 2 -W 3 10.0.2.2");
+            sh("param get | grep -iE 'oobe|provision|mmitest|runmode' | head -20");
+            // Once the test has swiped the lock screen away.
+            std::thread::sleep(Duration::from_secs(200));
+            sh("timeout 30 uitest dumpLayout -p /data/local/tmp/l.json; grep -oE '\"(text|id|type|bundleName)\":\"[^\"]+\"' /data/local/tmp/l.json | sort | uniq -c | sort -rn | head -60");
+            sh("timeout 30 aa start -b com.huawei.hmsapp.appgallery -a MainAbility; sleep 25; timeout 30 uitest dumpLayout -p /data/local/tmp/g.json; grep -oE '\"(text|bundleName)\":\"[^\"]+\"' /data/local/tmp/g.json | sort | uniq -c | sort -rn | head -60; ping -c 2 -W 3 10.0.2.2");
         });
     }
     std::thread::spawn(busiest);

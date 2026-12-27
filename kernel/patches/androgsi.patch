@@ -670,6 +670,79 @@ index c727e56ba..4f02083ae 100644
  #include <asm-generic/mmu_context.h>
  
  #endif
+diff --git a/arch/um/include/asm/pgalloc.h b/arch/um/include/asm/pgalloc.h
+index 826ec44b5..81bd8b012 100644
+--- a/arch/um/include/asm/pgalloc.h
++++ b/arch/um/include/asm/pgalloc.h
+@@ -15,10 +15,14 @@
+ #define pmd_populate_kernel(mm, pmd, pte) \
+ 	set_pmd(pmd, __pmd(_PAGE_TABLE + (unsigned long) __pa(pte)))
+ 
+-#define pmd_populate(mm, pmd, pte) 				\
+-	set_pmd(pmd, __pmd(_PAGE_TABLE +			\
+-		((unsigned long long)page_to_pfn(pte) <<	\
+-			(unsigned long long) PAGE_SHIFT)))
++/* The host may still map what an empty entry stood for: see um_needsync_table(). */
++static inline void pmd_populate(struct mm_struct *mm, pmd_t *pmd, pgtable_t pte)
++{
++	if (pmd_needsync(READ_ONCE(*pmd)))
++		um_needsync_table(page_address(pte));
++	smp_wmb();
++	set_pmd(pmd, __pmd(_PAGE_TABLE + page_to_phys(pte)));
++}
+ 
+ /*
+  * Allocate and free page tables.
+diff --git a/arch/um/include/asm/pgtable-4level.h b/arch/um/include/asm/pgtable-4level.h
+index ae109ff90..91ee78b76 100644
+--- a/arch/um/include/asm/pgtable-4level.h
++++ b/arch/um/include/asm/pgtable-4level.h
+@@ -81,19 +81,41 @@ static_assert(PTRS_PER_PTE == (PMD_SIZE >> PAGE_SHIFT));
+         printk("%s:%d: bad pgd %p(%016lx).\n", __FILE__, __LINE__, &(e), \
+ 	       pgd_val(e))
+ 
++/*
++ * A table takes the place of an empty entry that the host was not told about
++ * yet. Its own empty entries have to say so instead, or the host keeps the
++ * freed pages of a mapping of this size that a new one replaced (MAP_FIXED,
++ * mremap()) until somebody touches the new one, and they are read without a
++ * fault.
++ */
++static inline void um_needsync_table(void *table)
++{
++	unsigned long *entry = table;
++	int i;
++
++	for (i = 0; i < PAGE_SIZE / sizeof(*entry); i++)
++		entry[i] |= _PAGE_NEEDSYNC;
++}
++
+ #define pud_none(x)	(!(pud_val(x) & ~_PAGE_NEEDSYNC))
+ #define	pud_bad(x)	((pud_val(x) & (~PAGE_MASK & ~_PAGE_USER)) != _KERNPG_TABLE)
+ #define pud_present(x)	(pud_val(x) & _PAGE_PRESENT)
+-#define pud_populate(mm, pud, pmd) \
+-	set_pud(pud, __pud(_PAGE_TABLE + __pa(pmd)))
++#define pud_populate(mm, pud, pmd) do {					\
++	if (pud_needsync(*(pud)))					\
++		um_needsync_table(pmd);					\
++	set_pud(pud, __pud(_PAGE_TABLE + __pa(pmd)));			\
++} while (0)
+ 
+ #define set_pud(pudptr, pudval) (*(pudptr) = (pudval))
+ 
+ #define p4d_none(x)	(!(p4d_val(x) & ~_PAGE_NEEDSYNC))
+ #define	p4d_bad(x)	((p4d_val(x) & (~PAGE_MASK & ~_PAGE_USER)) != _KERNPG_TABLE)
+ #define p4d_present(x)	(p4d_val(x) & _PAGE_PRESENT)
+-#define p4d_populate(mm, p4d, pud) \
+-	set_p4d(p4d, __p4d(_PAGE_TABLE + __pa(pud)))
++#define p4d_populate(mm, p4d, pud) do {					\
++	if (p4d_needsync(*(p4d)))					\
++		um_needsync_table(pud);					\
++	set_p4d(p4d, __p4d(_PAGE_TABLE + __pa(pud)));			\
++} while (0)
+ 
+ #define set_p4d(p4dptr, p4dval) (*(p4dptr) = (p4dval))
+ 
 diff --git a/arch/um/include/asm/pgtable.h b/arch/um/include/asm/pgtable.h
 index 88ea84343..5dac7a425 100644
 --- a/arch/um/include/asm/pgtable.h
