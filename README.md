@@ -23,7 +23,7 @@ It is the sibling of Androi, which does the same with iOS, and of AndroPC, which
 | crDroid 13, Infinity X 4 (Android 17), Evolution X 11 (Android 16) | Home screen, on a computer |
 | AxisGSI Pixel (Android 17) | Home screen, on the phone |
 | OneUI 7 (Android 15) | Lock screen, on a computer. Its home screen is being worked on |
-| HyperOS 4 (Android 17) | Home screen, on a computer. Some icons stay empty |
+| HyperOS 4 (Android 17) | Home screen, on a computer |
 | XOS 17 (Android 17) | Home screen, on a computer. It may say once that the device has an internal problem; OK closes that |
 | OriginOS 7 (Android 17, vivo PD2606) | Home screen, on a computer |
 | Nothing OS 4.0 (Android 16) | Its own first setup, on a computer |

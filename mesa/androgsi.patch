@@ -125,53 +125,20 @@
        return ret;
  
     *out = info;
---- a/src/mesa/main/texobj.c	2026-12-28 14:11:31.617955006 +0000
-+++ b/src/mesa/main/texobj.c	2026-12-28 14:11:31.633244634 +0000
-@@ -875,7 +875,12 @@
-                const struct gl_texture_image *img = t->Image[face][i];
- 
-                if (!img) {
--                  incomplete(t, MIPMAP, "TexImage[%d] is missing", i);
-+                  /* AndroGsi: HyperOS 4's home screen asks for smaller levels
-+                   * of its icons and never makes them.  Draw the levels that
-+                   * are there: the rule's black squares help nobody.
-+                   */
-+                  t->_MaxLevel = i - 1;
-+                  t->_MaxLambda = (GLfloat) (i - 1 - baseLevel);
-                   return;
-                }
-                if (img->InternalFormat != baseImage->InternalFormat ||
---- a/src/mesa/main/teximage.c	2026-12-28 14:28:29.965884345 +0000
-+++ b/src/mesa/main/teximage.c	2026-12-28 14:47:03.449132915 +0000
-@@ -69,6 +69,49 @@
+--- a/src/mesa/main/teximage.c	2026-12-28 14:58:33.694144338 +0000
++++ b/src/mesa/main/teximage.c	2026-12-28 14:58:33.734648010 +0000
+@@ -69,6 +69,7 @@
  #include "state_tracker/st_gen_mipmap.h"
  #include "state_tracker/st_cb_eglimage.h"
  #include "state_tracker/st_sampler_view.h"
-+#include "util/log.h"
 +#include "state_tracker/st_cb_flush.h"
-+#include <unistd.h>
-+
-+/* What HyperOS 4's home screen does with its icons, for the test. */
-+void androgsi_say(struct gl_context *ctx, const char *fmt, ...);
-+void androgsi_say(struct gl_context *ctx, const char *fmt, ...)
-+{
-+   static int home = -1, said;
-+   char line[300];
-+   va_list args;
-+   if (home < 0) {
-+      char name[64] = "";
-+      FILE *f = fopen("/proc/self/cmdline", "r");
-+      if (f) { size_t n = fread(name, 1, sizeof(name) - 1, f); name[n] = 0; fclose(f); }
-+      home = !strcmp(name, "com.miui.home");
-+   }
-+   if (!home || said >= 600) return;
-+   said++;
-+   va_start(args, fmt);
-+   vsnprintf(line, sizeof(line), fmt, args);
-+   va_end(args);
-+   mesa_loge("home %d/%p: %s", gettid(), (void *)ctx, line);
-+}
-+
+ 
+ /**
+  * Returns a corresponding internal floating point format for a given base
+@@ -3817,6 +3818,17 @@
+                                     attrib_list, func);
+ }
+ 
 +/* Pictures that a thread loads for another one's context: a phone's driver has
 + * them there at once, this one when the loading context is flushed, which not
 + * every program asks for.
@@ -183,45 +150,10 @@
 +      st_flush(st_context(ctx), NULL, 0);
 +}
 +
-+static int androgsi_filled(struct gl_context *ctx, GLsizei w, GLsizei h, GLenum type, const GLvoid *pixels)
-+{
-+   int n = 0;
-+   if (!pixels || ctx->Unpack.BufferObj || type != GL_UNSIGNED_BYTE) return -1;
-+   for (int i = 0; i < w * h; i++) n += ((const GLubyte *)pixels)[i] != 0;
-+   return n;
-+}
- 
  /**
-  * Returns a corresponding internal floating point format for a given base
-@@ -3158,6 +3201,9 @@
-          GLint border, GLenum format, GLenum type,
-          GLsizei imageSize, const GLvoid *pixels, bool no_error)
- {
-+   if (width > 90 && height > 90)
-+      androgsi_say(ctx, "TexImage %u level %d %dx%d 0x%x/0x%x/0x%x size %d pixels %p pbo %d filled %d", texObj ? texObj->Name : 0, level, width, height, internalFormat, format, type, imageSize,
-+                   pixels, !!ctx->Unpack.BufferObj, compressed ? -2 : androgsi_filled(ctx, width, height, type, pixels));
-    const char *func = compressed ? "glCompressedTexImage" : "glTexImage";
-    struct gl_pixelstore_attrib unpack_no_border;
-    const struct gl_pixelstore_attrib *unpack = &ctx->Unpack;
-@@ -3588,6 +3634,7 @@
-                          GLeglImageOES image, bool tex_storage,
-                          bool tex_compression, const char *caller)
- {
-+   androgsi_say(ctx, "EGLImage target 0x%x image %p storage %d", target, image, tex_storage);
-    struct gl_texture_image *texImage;
-    FLUSH_VERTICES(ctx, 0, 0);
- 
-@@ -3830,6 +3877,9 @@
-                   GLsizei width, GLsizei height, GLsizei depth,
-                   GLenum format, GLenum type, const GLvoid *pixels)
- {
-+   if (width > 90 && height > 90)
-+      androgsi_say(ctx, "TexSubImage %u level %d %d,%d %dx%d 0x%x/0x%x pixels %p pbo %d filled %d", texObj->Name, level, xoffset, yoffset, width, height, format, type,
-+                   pixels, !!ctx->Unpack.BufferObj, androgsi_filled(ctx, width, height, type, pixels));
-    MESA_TRACE_FUNC();
- 
-    FLUSH_VERTICES(ctx, 0, 0);
-@@ -3865,6 +3915,7 @@
+  * Helper that implements the glTexSubImage1/2/3D()
+  * and glTextureSubImage1/2/3D() functions.
+@@ -3865,6 +3877,7 @@
            */
        }
     }
@@ -229,113 +161,22 @@
     _mesa_unlock_texture(ctx, texObj);
  }
  
---- a/src/mesa/main/texstorage.c	2026-12-28 14:28:29.966015979 +0000
-+++ b/src/mesa/main/texstorage.c	2026-12-28 14:28:29.991889188 +0000
-@@ -45,6 +45,8 @@
- 
- #include "state_tracker/st_cb_texture.h"
- 
-+void androgsi_say(struct gl_context *ctx, const char *fmt, ...);
-+
- /**
-  * Check if the given texture target is a legal texture object target
-  * for a glTexStorage() command.
-@@ -529,6 +531,8 @@
-                 GLsizei height, GLsizei depth, GLuint64 offset, bool dsa,
-                 const GLint *attribs, bool no_error, const char *func)
- {
-+   if (width > 90 && height > 90)
-+      androgsi_say(ctx, "TexStorage %u levels %d 0x%x %dx%d", texObj->Name, levels, internalformat, width, height);
-    GLboolean sizeOK = GL_TRUE, dimensionsOK = GL_TRUE;
-    mesa_format texFormat;
-    GLint compression = GL_SURFACE_COMPRESSION_FIXED_RATE_NONE_EXT;
---- a/src/mesa/main/genmipmap.c	2026-12-28 14:28:29.966106631 +0000
-+++ b/src/mesa/main/genmipmap.c	2026-12-28 14:47:03.450457377 +0000
-@@ -41,6 +41,9 @@
+--- a/src/mesa/main/genmipmap.c	2026-12-28 14:58:33.698867974 +0000
++++ b/src/mesa/main/genmipmap.c	2026-12-28 14:58:33.735227932 +0000
+@@ -41,6 +41,8 @@
  
  #include "state_tracker/st_gen_mipmap.h"
  
-+void androgsi_say(struct gl_context *ctx, const char *fmt, ...);
 +void androgsi_loaded(struct gl_context *ctx);
 +
  bool
  _mesa_is_valid_generate_texture_mipmap_target(struct gl_context *ctx,
                                                GLenum target)
-@@ -111,6 +114,7 @@
-                         struct gl_texture_object *texObj, GLenum target,
-                         const char* caller)
- {
-+   androgsi_say(ctx, "GenerateMipmap %u", texObj->Name);
-    struct gl_texture_image *srcImage;
- 
-    FLUSH_VERTICES(ctx, 0, 0);
-@@ -179,6 +183,7 @@
+@@ -179,6 +181,7 @@
     else {
        st_generate_mipmap(ctx, target, texObj);
     }
 +   androgsi_loaded(ctx);
     _mesa_unlock_texture(ctx, texObj);
  }
- 
---- a/src/mesa/main/syncobj.c	2026-12-28 14:28:29.966131489 +0000
-+++ b/src/mesa/main/syncobj.c	2026-12-28 14:28:47.757724188 +0000
-@@ -74,6 +74,8 @@
- #include "pipe/p_context.h"
- #include "pipe/p_screen.h"
- 
-+void androgsi_say(struct gl_context *ctx, const char *fmt, ...);
-+
- /**
-  * Allocate/init the context state related to sync objects.
-  */
-@@ -274,6 +276,7 @@
- GLsync
- _mesa_fence_sync(struct gl_context *ctx, GLenum condition, GLbitfield flags)
- {
-+   androgsi_say(ctx, "FenceSync");
-    struct gl_sync_object *syncObj;
- 
-    syncObj = new_sync_object(ctx);
-@@ -340,6 +343,7 @@
- client_wait_sync(struct gl_context *ctx, struct gl_sync_object *syncObj,
-                  GLbitfield flags, GLuint64 timeout)
- {
-+   androgsi_say(ctx, "ClientWaitSync");
-    GLenum ret;
- 
-    /* From the GL_ARB_sync spec:
-@@ -406,6 +410,7 @@
- wait_sync(struct gl_context *ctx, struct gl_sync_object *syncObj,
-           GLbitfield flags, GLuint64 timeout)
- {
-+   androgsi_say(ctx, "WaitSync");
-    struct pipe_context *pipe = ctx->pipe;
-    struct pipe_screen *screen = pipe->screen;
-    struct pipe_fence_handle *fence = NULL;
---- a/src/mesa/main/context.c	2026-12-28 14:47:03.421107017 +0000
-+++ b/src/mesa/main/context.c	2026-12-28 14:47:03.445946271 +0000
-@@ -152,6 +152,8 @@
- #include "state_tracker/st_cb_texture.h"
- #include "state_tracker/st_cb_flush.h"
- 
-+void androgsi_say(struct gl_context *ctx, const char *fmt, ...);
-+
- #ifndef MESA_VERBOSE
- int MESA_VERBOSE = 0;
- #endif
-@@ -1563,6 +1565,7 @@
- void
- _mesa_flush(struct gl_context *ctx)
- {
-+   androgsi_say(ctx, "Flush");
-    bool async = !ctx->Shared->HasExternallySharedImages;
-    FLUSH_VERTICES(ctx, 0, 0);
- 
-@@ -1582,6 +1585,7 @@
- {
-    GET_CURRENT_CONTEXT(ctx);
-    ASSERT_OUTSIDE_BEGIN_END(ctx);
-+   androgsi_say(ctx, "Finish");
- 
-    FLUSH_VERTICES(ctx, 0, 0);
  
