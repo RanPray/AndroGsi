@@ -48,6 +48,7 @@ ro.product.cpu.abilist=arm64-v8a
 ro.product.cpu.abilist32=
 ro.product.cpu.abilist64=arm64-v8a
 dalvik.vm.dex2oat64.enabled=true
+ro.mediaserver.64b.enable=true
 pm.dexopt.first-boot=skip
 dalvik.vm.dex2oat-threads=2
 dalvik.vm.background-dex2oat-threads=2
