@@ -22,25 +22,23 @@ for k,x in fields(d):
 P
 sudo apt-get install -y -q aria2 erofs-utils e2fsprogs > /dev/null 2>&1
 aria2c -q -x8 -s8 -k1M -o rom.zip "https://rom.download.nubia.com/Europe%26Asia/NX809J/REDMAGICOS11.0.19MR2/update.zip" & D=$!
-git fetch -q --depth 1 origin boot; git worktree add -q ../b FETCH_HEAD; (cd ../b/rust; sudo apt-get install -y -q libasound2-dev > /dev/null 2>&1; cargo build --release 2>&1 | tail -2); wait $D
+git fetch -q --depth 1 origin boot; git worktree add -q ../b FETCH_HEAD; (cd ../b/rust; sed -i 's/PARTS: \[&str; 4\] = \[/PARTS: [\&str; 6] = ["vendor", "odm", /' src/payload.rs; grep -n 'PARTS:' src/payload.rs; sudo apt-get install -y -q libasound2-dev > /dev/null 2>&1; cargo build --release 2>&1 | tail -2); wait $D
 python3 /tmp/p.py rom.zip
 mkdir data; ANDROGSI_DATA=$PWD/data ../b/rust/target/release/androgsi-cli import rom.zip 2>/dev/null | tail -4; rm rom.zip; ls -la data/os/1; mkdir m
 T=$(ls -d $ANDROID_HOME/build-tools/* | tail -1); n=0
 for i in data/os/1/*.img; do file -s $i | cut -c1-150; mkdir -p m/$n; sudo mount -o ro,loop $i m/$n && { echo "== $n $i"; sudo ls m/$n; }; n=$((n+1)); done
 
-S=m/1/system; sudo grep -rl "framework-zte-res" $S/framework $S/lib64 $S/bin $S/etc 2>/dev/null
-mkdir fj; for j in framework services; do mkdir fj/$j; (cd fj/$j; sudo unzip -q -o ../../$S/framework/$j.jar '*.dex'); done; sudo chmod -R a+r fj
+
+for d in m/*; do echo "$d: $(sudo ls $d | tr '\n' ' ' | cut -c1-200)"; done
+S=$(sudo find m -maxdepth 4 -name framework.jar -path '*system/framework*' | head -1); mkdir fj; (cd fj; sudo unzip -q -o ../$S '*.dex'); sudo chmod -R a+r fj
 cat > /tmp/q.py <<'P'
 import sys,re
-w=sys.argv[2:]; cur=[]; name=''
-def out():
-    t='\n'.join(cur)
-    if any(x in t for x in w): print('#### '+name); print('\n'.join(l[:190] for l in [re.sub(r'^[0-9a-f]+: [0-9a-f .]+\|','|',l.strip()) for l in cur][:260]))
+cur=[]; on=False
 for l in open(sys.argv[1],errors='replace'):
-    if re.match(r'^[0-9a-f]+: +\|\[',l) or re.match(r'^[0-9a-f]{6}:.*\|\[[0-9a-f]+\]',l): out(); cur=[]; name=l.strip()
-    cur.append(l.rstrip())
-out()
+    if re.match(r'^[0-9a-f]{6}:.*\|\[[0-9a-f]+\]',l): on=any(l.rstrip().find(x)>0 for x in sys.argv[2:])
+    if on: print(re.sub(r'^[0-9a-f]+: [0-9a-f .]+\|','|',l.strip())[:200])
+    if on and l.startswith('      catches'): on=False
 P
-for d in fj/*/*.dex; do $T/dexdump -d $d 2>/dev/null > d.txt; grep -q "framework-zte-res\|framework-res-zpub" d.txt && { echo "=== $d"; python3 -I /tmp/q.py d.txt framework-zte-res framework-res-zpub; }; done | head -900
-for l in $S/lib64/libandroidfw.so $S/lib64/libandroid_runtime.so $S/bin/idmap2d; do echo "-- $l"; sudo strings $l | grep -iE "zte|zpub|mifavor|androidzte|framework-res" | head -20; done
-sudo cat $S/build.prop m/0/etc/build.prop m/2/etc/build.prop | grep -v "^#" | grep -iE "zte|mfv|mifavor|nubia|redmagic|characteristics|feature" | head -40
+for d in fj/*.dex; do $T/dexdump -d $d 2>/dev/null > d.txt; echo "=== $d"; python3 -I /tmp/q.py d.txt "android.mifavor.MFVUtils.<clinit>" "ZteFeature.<clinit>" "MFVFeature.<clinit>"; done | head -400
+for p in $(sudo find m -name '*.prop' -not -path '*/apex/*'); do echo "-- $p"; sudo grep -v '^#' $p | grep -iE "zte|mfv|mifavor|nubia|redmagic|feature|respkg" | head -60; done
+sudo ls -R $(for d in m/*; do echo $d/etc; done) 2>/dev/null | grep -iE "zte|mifavor|nubia|feature" | head -60
