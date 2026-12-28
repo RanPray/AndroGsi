@@ -1,12 +1,15 @@
 // MagicOS asks Honor's own hardware service for what the factory wrote into the phone, and its system server ends when there is none.
 // This one knows nothing: every answer is "no result". On other systems it leaves at once.
+//
+// In the place of the light service it is that service. The example says that the phone has no light at all,
+// and MagicOS's system server ends without one for the battery. Every phone has these, so every system gets them.
 #include <android/binder_ibinder.h>
 #include <android/binder_parcel.h>
 #include <android/binder_status.h>
 #include <dlfcn.h>
 #include <stdio.h>
+#include <string.h>
 #include <unistd.h>
-
 
 #define NAME "vendor.honor.hardware.hwfactoryinterface.IHwFactoryInterface"
 
@@ -49,17 +52,42 @@ static binder_status_t answer(AIBinder* b, transaction_code_t c, const AParcel* 
     return AParcel_setDataPosition(out, to);
 }
 
-int main(void) {
-    if (access("/system/framework/vendor.honor.hardware.hwfactoryinterface-V1-java.jar", F_OK)) return 0;
+#define LIGHTS "android.hardware.light.ILights"
+
+static binder_status_t light(AIBinder* b, transaction_code_t c, const AParcel* in, AParcel* out) {
+    (void)b; (void)in;
+    if (c == 16777215 || c == 16777214 || c == 1 || c == 2) {
+        AStatus* ok = AStatus_newOk();
+        AParcel_writeStatusHeader(out, ok);
+        AStatus_delete(ok);
+    } else return STATUS_UNKNOWN_TRANSACTION;
+    if (c == 16777215) return AParcel_writeInt32(out, 2);
+    if (c == 16777214) return AParcel_writeString(out, "notfrozen", 9);
+    if (c == 1) return STATUS_OK; // setLightState: nothing here lights up
+    static const int32_t type[] = {0, 3, 4, 5}; // backlight, battery, notifications, attention
+    AParcel_writeInt32(out, 4);
+    for (int32_t i = 0; i < 4; i++) {
+        AParcel_writeInt32(out, 1); // it is not null
+        AParcel_writeInt32(out, 16); // the size of what follows, itself included
+        AParcel_writeInt32(out, i);
+        AParcel_writeInt32(out, 0);
+        AParcel_writeInt32(out, type[i]);
+    }
+    return STATUS_OK;
+}
+
+int main(int n, char** a) {
+    int lights = n && strstr(a[0], "lights");
+    if (!lights && access("/system/framework/vendor.honor.hardware.hwfactoryinterface-V1-java.jar", F_OK)) return 0;
     // libbinder_ndk has these for vendors, not for apps, and the NDK does not know them.
     void (*stable)(AIBinder*) = (void (*)(AIBinder*))dlsym(RTLD_DEFAULT, "AIBinder_markVintfStability");
     binder_exception_t (*add)(AIBinder*, const char*) = (binder_exception_t (*)(AIBinder*, const char*))dlsym(RTLD_DEFAULT, "AServiceManager_addService");
     void (*start)(void) = (void (*)(void))dlsym(RTLD_DEFAULT, "ABinderProcess_startThreadPool");
     void (*join)(void) = (void (*)(void))dlsym(RTLD_DEFAULT, "ABinderProcess_joinThreadPool");
     if (!stable || !add || !start || !join) { fprintf(stderr, "honor: %s\n", dlerror()); return 1; }
-    AIBinder* b = AIBinder_new(AIBinder_Class_define(NAME, made, gone, answer), NULL);
+    AIBinder* b = AIBinder_new(AIBinder_Class_define(lights ? LIGHTS : NAME, made, gone, lights ? light : answer), NULL);
     stable(b);
-    int e = add(b, NAME "/hwfactoryinterface_hal");
+    int e = add(b, lights ? LIGHTS "/default" : NAME "/hwfactoryinterface_hal");
     if (e) { fprintf(stderr, "honor: %d\n", e); return 1; }
     start();
     join();
