@@ -219,7 +219,7 @@ fn harmony() -> ! {
             sh("timeout 20 uitest uiInput swipe 360 1500 360 300 2000");
             std::thread::sleep(Duration::from_secs(100));
             // Its shop: does it open, and if not, why.
-            sh("hilog -b D; hilog -Q domainoff; hilog -r; aa start -b com.huawei.hmsapp.appgallery -a MainAbility; sleep 6; hilog -x > /data/local/tmp/s.txt; wc -l /data/local/tmp/s.txt; grep -vE 'AppGalleryService|render_service|hianalytics|C01719|MUSL' /data/local/tmp/s.txt | head -420 | cut -c1-250");
+            sh("hilog -b I; hilog -r; aa start -b com.huawei.hmsapp.appgallery -a MainAbility; sleep 8; timeout 20 hilog -x > /data/local/tmp/s.txt; wc -l /data/local/tmp/s.txt; grep -vE 'AppGalleryService|render_service|hianalytics|C01719|MUSL' /data/local/tmp/s.txt | head -420 | cut -c1-250");
             sh("hilog -b W; param get | grep -iE 'appgallery|ohos.boot.hardware|abilityms|sceneboard'; bm dump -n com.huawei.hmsapp.appgallery | grep -iE 'enabled|\"(removable|isSystemApp|process|state|status)\"|disable' | sort | uniq -c | head -20");
         });
     }
