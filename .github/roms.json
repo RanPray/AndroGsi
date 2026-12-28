@@ -19,5 +19,6 @@
   {"rom": "magicos-10", "graphics": "gpu", "url": "https://sourceforge.net/projects/mystic-gsi-updates/files/Honor/Magicos-BKQ-AN00-16-eng.root-AB-20260125-MysticGSI.zip/download"},
   {"rom": "nothing-16", "graphics": "gpu", "url": "https://sourceforge.net/projects/mystic-gsi-updates/files/Nothing/Nothing-Asteroids-16-2511181551-AB-20260111-MysticGSI.zip/download"},
   {"rom": "flyme-15", "graphics": "gpu", "url": "https://sourceforge.net/projects/mystic-gsi-updates/files/Flyme/Flyme-Meizu22-15-174583518-AB-20250915-MysticGSI.zip/download"},
-  {"rom": "coloros-17", "graphics": "gpu", "url": "https://sourceforge.net/projects/axisgsiupdates/files/coloros/ColorOS-17-PLK110-1789230075256-18092026-AxisGSI.zip/download"}
+  {"rom": "coloros-17", "graphics": "gpu", "url": "https://sourceforge.net/projects/axisgsiupdates/files/coloros/ColorOS-17-PLK110-1789230075256-18092026-AxisGSI.zip/download"},
+  {"rom": "asus-rog-phone-9", "graphics": "gpu", "page": "https://rog.asus.com/phones/rog-phone-9-pro/helpdesk_bios/", "sha256": "710343378e451cd3ac4f9f691214c083a4a055aa5eb7faa15b07c69f0c6eccd7"}
 ]

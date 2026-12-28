@@ -234,6 +234,12 @@ jobs:
         with: {path: rom.zip, key: "${{ matrix.rom }}"}
       - if: matrix.slow && steps.rom.outputs.cache-hit != 'true'
         run: sudo apt-get install -y -q aria2 > /dev/null; aria2c -q -x16 -s16 -k1M -o rom.zip "${{ matrix.slow }}"
+      # A maker's own firmware, from the button of its page.
+      - if: matrix.page
+        run: |
+          sudo npm install --silent --prefix "$RUNNER_TEMP/js" playwright-core@1 > /dev/null; sudo chown -R "$USER" "$RUNNER_TEMP/js"; "$RUNNER_TEMP/js/node_modules/.bin/playwright-core" install --with-deps chromium > /dev/null 2>&1
+          U=$(NODE_PATH="$RUNNER_TEMP/js/node_modules" node .github/page.js "${{ matrix.page }}"); echo "${U%%\?*}"
+          sudo apt-get install -y -q aria2 > /dev/null; aria2c -q -x8 -s8 -k1M -o rom.zip "$U"; echo "${{ matrix.sha256 }}  rom.zip" | sha256sum -c -
       - name: Build
         run: |
           (cd rust && cargo build --release); chmod +x programs/*
