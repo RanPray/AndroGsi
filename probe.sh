@@ -55,6 +55,8 @@ for l in open(sys.argv[1],errors='replace'):
     if on: print(re.sub(r'^[0-9a-f]+: [0-9a-f .]+\|','|',l.strip())[:200])
     if on and l.startswith('      catches'): on=False
 P
-for d in fj/*.dex; do $T/dexdump -d $d 2>/dev/null > d.txt; echo "=== $d"; python3 -I /tmp/q.py d.txt "android.mifavor.MFVUtils.<clinit>" "ZteFeature.<clinit>" "MFVFeature.<clinit>"; done | head -400
-for p in $(sudo find m -name '*.prop' -not -path '*/apex/*'); do echo "-- $p"; sudo grep -v '^#' $p | grep -iE "zte|mfv|mifavor|nubia|redmagic|feature|respkg" | head -60; done
-sudo ls -R $(for d in m/*; do echo $d/etc; done) 2>/dev/null | grep -iE "zte|mifavor|nubia|feature" | head -60
+
+sed -i "s/if on: print/if on and '|' in l: print/" /tmp/q.py
+for d in fj/*.dex; do $T/dexdump -d $d 2>/dev/null > d.txt; echo "=== $d"; python3 -I /tmp/q.py d.txt "com.zte.feature.Feature."; done | head -300
+for p in m/vendor/build.prop m/odm/etc/build.prop $(sudo find m/vendor m/odm -name '*.prop' | grep -v "/build.prop"); do echo "-- $p"; sudo grep -v '^#' $p | grep -E "^(ro.vendor.(feature|mifavor|mfv|zte)|ro.build.MiF|persist.sys.*[Zz]te)" ; done
+sudo find m/vendor/overlay m/odm -name '*.apk' | head -40
