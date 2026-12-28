@@ -1843,6 +1843,257 @@ index 002e62ade..63df23ad4 100644
  			BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
  		};
  		struct sock_fprog prog = {
+diff --git a/arch/um/kernel/skas/uaccess.c b/arch/um/kernel/skas/uaccess.c
+index caef1deef..47f54f268 100644
+--- a/arch/um/kernel/skas/uaccess.c
++++ b/arch/um/kernel/skas/uaccess.c
+@@ -14,80 +14,116 @@
+ #include <asm/futex.h>
+ #include <os.h>
+ 
+-pte_t *virt_to_pte(struct mm_struct *mm, unsigned long addr)
++/*
++ * The entry for addr of whoever's table it is now, NULL without one. Tables go
++ * away while this looks, so each step uses what it read, not a second look;
++ * under rcu_read_lock() they stay readable.
++ */
++static pmd_t *virt_to_pmd(struct mm_struct *mm, unsigned long addr)
+ {
+ 	pgd_t *pgd;
+-	p4d_t *p4d;
+-	pud_t *pud;
+-	pmd_t *pmd;
++	p4d_t *p4d, p4dval;
++	pud_t *pud, pudval;
+ 
+ 	if (mm == NULL)
+ 		return NULL;
+ 
+ 	pgd = pgd_offset(mm, addr);
+-	if (!pgd_present(*pgd))
++	if (!pgd_present(READ_ONCE(*pgd)))
+ 		return NULL;
+ 
+ 	p4d = p4d_offset(pgd, addr);
+-	if (!p4d_present(*p4d))
++	p4dval = READ_ONCE(*p4d);
++	if (!p4d_present(p4dval))
+ 		return NULL;
+ 
+-	pud = pud_offset(p4d, addr);
+-	if (!pud_present(*pud))
++	pud = pud_offset(&p4dval, addr);
++	pudval = READ_ONCE(*pud);
++	if (!pud_present(pudval))
+ 		return NULL;
+ 
+-	pmd = pmd_offset(pud, addr);
+-	if (!pmd_present(*pmd))
+-		return NULL;
++	return pmd_offset(&pudval, addr);
++}
+ 
+-	return pte_offset_kernel(pmd, addr);
++pte_t *virt_to_pte(struct mm_struct *mm, unsigned long addr)
++{
++	pmd_t *pmd = virt_to_pmd(mm, addr), pmdval;
++
++	if (!pmd)
++		return NULL;
++	pmdval = READ_ONCE(*pmd);
++	return pmd_present(pmdval) ? pte_offset_kernel(&pmdval, addr) : NULL;
+ }
+ 
+-static pte_t *maybe_map(unsigned long virt, int is_write)
++/*
++ * Where the kernel sees the page at virt. The entry stays locked until
++ * unlock_user(): without that another thread of the program can give the page
++ * back (munmap(), madvise(), mremap()), and what is written here lands in
++ * memory that is somebody else's by then.
++ */
++static void *lock_user(unsigned long virt, int is_write, pte_t **ptep,
++		       spinlock_t **ptl)
+ {
+-	pte_t *pte = virt_to_pte(current->mm, virt);
+-	int err, dummy_code;
+-
+-	if ((pte == NULL) || !pte_present(*pte) ||
+-	    (is_write && !pte_write(*pte))) {
+-		err = handle_page_fault(virt, 0, is_write, 1, &dummy_code);
+-		if (err)
+-			return NULL;
+-		pte = virt_to_pte(current->mm, virt);
+-	}
+-	if (!pte_present(*pte))
+-		pte = NULL;
++	struct mm_struct *mm = current->mm;
++	pmd_t *pmd, pmdval;
++	pte_t *pte;
++	int dummy_code;
++
++	do {
++		rcu_read_lock();
++		pmd = virt_to_pmd(mm, virt);
++		pte = pmd ? pte_offset_map_rw_nolock(mm, pmd, virt, &pmdval, ptl) : NULL;
++		if (pte) {
++			/* An interrupt may have come while this CPU holds it. */
++			if (!in_interrupt()) {
++				spin_lock(*ptl);
++			} else if (!spin_trylock(*ptl)) {
++				pte_unmap(pte);
++				rcu_read_unlock();
++				return NULL;
++			}
++			/*
++			 * A clean page that is written counts as not written:
++			 * MADV_FREE throws it away, and nobody saves it.
++			 */
++			if (pmd_same(pmdval, READ_ONCE(*pmd)) && pte_present(*pte) &&
++			    (!is_write || (pte_write(*pte) && pte_dirty(*pte)))) {
++				*ptep = pte;
++				pagefault_disable();
++				return page_address(pte_page(*pte)) + offset_in_page(virt);
++			}
++			spin_unlock(*ptl);
++			pte_unmap(pte);
++		}
++		rcu_read_unlock();
++	} while (!handle_page_fault(virt, 0, is_write, 1, &dummy_code) &&
++		 !fatal_signal_pending(current));
+ 
+-	return pte;
++	return NULL;
++}
++
++static void unlock_user(pte_t *pte, spinlock_t *ptl)
++{
++	pagefault_enable();
++	spin_unlock(ptl);
++	pte_unmap(pte);
++	rcu_read_unlock();
+ }
+ 
+ static int do_op_one_page(unsigned long addr, int len, int is_write,
+ 		 int (*op)(unsigned long addr, int len, void *arg), void *arg)
+ {
+-	struct page *page;
++	spinlock_t *ptl;
+ 	pte_t *pte;
++	void *at;
+ 	int n;
+ 
+-	pte = maybe_map(addr, is_write);
+-	if (pte == NULL)
++	at = lock_user(addr, is_write, &pte, &ptl);
++	if (!at)
+ 		return -1;
+ 
+-	page = pte_page(*pte);
+-#ifdef CONFIG_64BIT
+-	pagefault_disable();
+-	addr = (unsigned long) page_address(page) +
+-		(addr & ~PAGE_MASK);
+-#else
+-	addr = (unsigned long) kmap_atomic(page) +
+-		(addr & ~PAGE_MASK);
+-#endif
+-	n = (*op)(addr, len, arg);
+-
+-#ifdef CONFIG_64BIT
+-	pagefault_enable();
+-#else
+-	kunmap_atomic((void *)addr);
+-#endif
++	n = (*op)((unsigned long) at, len, arg);
++	unlock_user(pte, ptl);
+ 
+ 	return n;
+ }
+@@ -251,28 +287,17 @@ EXPORT_SYMBOL(strnlen_user);
+ int arch_futex_atomic_op_inuser(int op, u32 oparg, int *oval, u32 __user *uaddr)
+ {
+ 	int oldval, ret;
+-	struct page *page;
+-	unsigned long addr = (unsigned long) uaddr;
++	spinlock_t *ptl;
+ 	pte_t *pte;
+ 
+ 	ret = -EFAULT;
+ 	if (!access_ok(uaddr, sizeof(*uaddr)))
+ 		return -EFAULT;
+ 	preempt_disable();
+-	pte = maybe_map(addr, 1);
+-	if (pte == NULL)
++	uaddr = lock_user((unsigned long) uaddr, 1, &pte, &ptl);
++	if (!uaddr)
+ 		goto out_inuser;
+ 
+-	page = pte_page(*pte);
+-#ifdef CONFIG_64BIT
+-	pagefault_disable();
+-	addr = (unsigned long) page_address(page) +
+-			(((unsigned long) addr) & ~PAGE_MASK);
+-#else
+-	addr = (unsigned long) kmap_atomic(page) +
+-		((unsigned long) addr & ~PAGE_MASK);
+-#endif
+-	uaddr = (u32 *) addr;
+ 	oldval = *uaddr;
+ 
+ 	ret = 0;
+@@ -296,11 +321,7 @@ int arch_futex_atomic_op_inuser(int op, u32 oparg, int *oval, u32 __user *uaddr)
+ 	default:
+ 		ret = -ENOSYS;
+ 	}
+-#ifdef CONFIG_64BIT
+-	pagefault_enable();
+-#else
+-	kunmap_atomic((void *)addr);
+-#endif
++	unlock_user(pte, ptl);
+ 
+ out_inuser:
+ 	preempt_enable();
+@@ -330,7 +351,7 @@ EXPORT_SYMBOL(arch_futex_atomic_op_inuser);
+ int futex_atomic_cmpxchg_inatomic(u32 *uval, u32 __user *uaddr,
+ 			      u32 oldval, u32 newval)
+ {
+-	struct page *page;
++	spinlock_t *ptl;
+ 	pte_t *pte;
+ 	int ret = -EFAULT;
+ 
+@@ -338,27 +359,15 @@ int futex_atomic_cmpxchg_inatomic(u32 *uval, u32 __user *uaddr,
+ 		return -EFAULT;
+ 
+ 	preempt_disable();
+-	pte = maybe_map((unsigned long) uaddr, 1);
+-	if (pte == NULL)
++	uaddr = lock_user((unsigned long) uaddr, 1, &pte, &ptl);
++	if (!uaddr)
+ 		goto out_inatomic;
+ 
+-	page = pte_page(*pte);
+-#ifdef CONFIG_64BIT
+-	pagefault_disable();
+-	uaddr = page_address(page) + (((unsigned long) uaddr) & ~PAGE_MASK);
+-#else
+-	uaddr = kmap_atomic(page) + ((unsigned long) uaddr & ~PAGE_MASK);
+-#endif
+-
+ 	*uval = *uaddr;
+ 
+ 	ret = cmpxchg(uaddr, oldval, newval);
+ 
+-#ifdef CONFIG_64BIT
+-	pagefault_enable();
+-#else
+-	kunmap_atomic(uaddr);
+-#endif
++	unlock_user(pte, ptl);
+ 	ret = 0;
+ 
+ out_inatomic:
 diff --git a/arch/um/kernel/smp.c b/arch/um/kernel/smp.c
 index 6890b3bc1..18d729174 100644
 --- a/arch/um/kernel/smp.c
@@ -1941,7 +2192,7 @@ index b344a36b4..710bba3b3 100644
  	evt->event_handler(evt);
  
 diff --git a/arch/um/kernel/tlb.c b/arch/um/kernel/tlb.c
-index 1f175716b..674bdc73e 100644
+index 1f175716b..ff245d1ae 100644
 --- a/arch/um/kernel/tlb.c
 +++ b/arch/um/kernel/tlb.c
 @@ -14,6 +14,8 @@
@@ -1953,14 +2204,17 @@ index 1f175716b..674bdc73e 100644
  
  struct vm_ops {
  	struct mm_id *mm_idp;
-@@ -47,44 +49,78 @@ void report_enomem(void)
+@@ -47,44 +49,81 @@ void report_enomem(void)
  			"vm.max_map_count has been reached.\n");
  }
  
 +/*
 + * Whoever changes an entry marks it and then the range, so that one of the two
 + * is seen here. It is not kept from changing meanwhile: the mark goes only
-+ * together with the value that was looked at.
++ * together with the value that was looked at. The table below comes from that
++ * value too, never from a second look: free_pgtables() may have cleared the
++ * entry, and an empty one leads to the first page of all memory. The table
++ * itself stays, it is freed by RCU and interrupts are off here.
 + */
 +#define sync_entry(ptr, old)						\
 +	(cmpxchg((unsigned long *)(ptr), (old), (old) & ~(unsigned long)_PAGE_NEEDSYNC) == (old))
@@ -2045,7 +2299,7 @@ index 1f175716b..674bdc73e 100644
  	return ret;
  }
  
-@@ -98,15 +134,17 @@ static inline int update_pmd_range(pud_t *pud, unsigned long addr,
+@@ -98,15 +137,17 @@ static inline int update_pmd_range(pud_t *pud, unsigned long addr,
  
  	pmd = pmd_offset(pud, addr);
  	do {
@@ -2065,13 +2319,13 @@ index 1f175716b..674bdc73e 100644
 +		} while (!pmd_present(old) && pmd_needsync(old) &&
 +			 !sync_entry(pmd, pmd_val(old)));
 +		if (pmd_present(old))
-+			ret = update_pte_range(pmd, addr, next, ops);
++			ret = update_pte_range(&old, addr, next, ops);
 +		else if (pmd_needsync(old))
 +			ret = ops->unmap(ops->mm_idp, addr, next - addr);
  	} while (pmd++, addr = next, ((addr < end) && !ret));
  	return ret;
  }
-@@ -121,15 +159,17 @@ static inline int update_pud_range(p4d_t *p4d, unsigned long addr,
+@@ -121,15 +162,17 @@ static inline int update_pud_range(p4d_t *p4d, unsigned long addr,
  
  	pud = pud_offset(p4d, addr);
  	do {
@@ -2091,13 +2345,13 @@ index 1f175716b..674bdc73e 100644
 +		} while (!pud_present(old) && pud_needsync(old) &&
 +			 !sync_entry(pud, pud_val(old)));
 +		if (pud_present(old))
-+			ret = update_pmd_range(pud, addr, next, ops);
++			ret = update_pmd_range(&old, addr, next, ops);
 +		else if (pud_needsync(old))
 +			ret = ops->unmap(ops->mm_idp, addr, next - addr);
  	} while (pud++, addr = next, ((addr < end) && !ret));
  	return ret;
  }
-@@ -144,33 +184,83 @@ static inline int update_p4d_range(pgd_t *pgd, unsigned long addr,
+@@ -144,33 +187,83 @@ static inline int update_p4d_range(pgd_t *pgd, unsigned long addr,
  
  	p4d = p4d_offset(pgd, addr);
  	do {
@@ -2111,12 +2365,13 @@ index 1f175716b..674bdc73e 100644
 -				p4d_mkuptodate(*p4d);
 -			}
 -		} else
+-			ret = update_pud_range(p4d, addr, next, ops);
 +		do {
 +			old = READ_ONCE(*p4d);
 +		} while (!p4d_present(old) && p4d_needsync(old) &&
 +			 !sync_entry(p4d, p4d_val(old)));
 +		if (p4d_present(old))
- 			ret = update_pud_range(p4d, addr, next, ops);
++			ret = update_pud_range(&old, addr, next, ops);
 +		else if (p4d_needsync(old))
 +			ret = ops->unmap(ops->mm_idp, addr, next - addr);
  	} while (p4d++, addr = next, ((addr < end) && !ret));
@@ -2193,7 +2448,7 @@ index 1f175716b..674bdc73e 100644
  	if (mm == &init_mm) {
  		ops.mmap = kern_map;
  		ops.unmap = kern_unmap;
-@@ -179,26 +269,35 @@ int um_tlb_sync(struct mm_struct *mm)
+@@ -179,26 +272,35 @@ int um_tlb_sync(struct mm_struct *mm)
  		ops.unmap = unmap;
  	}
  
@@ -2241,14 +2496,14 @@ index 1f175716b..674bdc73e 100644
  
  	return ret;
  }
-@@ -222,4 +321,5 @@ void flush_tlb_mm(struct mm_struct *mm)
+@@ -222,4 +324,5 @@ void flush_tlb_mm(struct mm_struct *mm)
  
  	for_each_vma(vmi, vma)
  		um_tlb_mark_sync(mm, vma->vm_start, vma->vm_end);
 +	um_tlb_revoke(mm);
  }
 diff --git a/arch/um/kernel/trap.c b/arch/um/kernel/trap.c
-index bb764525e..73c71b813 100644
+index bb764525e..7836e3690 100644
 --- a/arch/um/kernel/trap.c
 +++ b/arch/um/kernel/trap.c
 @@ -4,6 +4,7 @@
@@ -2259,24 +2514,42 @@ index bb764525e..73c71b813 100644
  #include <linux/sched/signal.h>
  #include <linux/hardirq.h>
  #include <linux/module.h>
-@@ -469,6 +470,16 @@ int handle_page_fault(unsigned long address, unsigned long ip,
- 	} while (!pte_present(*pte));
+@@ -403,8 +404,8 @@ int handle_page_fault(unsigned long address, unsigned long ip,
+ {
+ 	struct mm_struct *mm = current->mm;
+ 	struct vm_area_struct *vma;
+-	pmd_t *pmd;
+ 	pte_t *pte;
++	bool present;
+ 	int err = -EFAULT;
+ 	unsigned int flags = FAULT_FLAG_DEFAULT;
+ 
+@@ -464,9 +465,21 @@ int handle_page_fault(unsigned long address, unsigned long ip,
+ 			goto retry;
+ 		}
+ 
+-		pmd = pmd_off(mm, address);
+-		pte = pte_offset_kernel(pmd, address);
+-	} while (!pte_present(*pte));
++		/*
++		 * The entry can be right already and only the host's mapping
++		 * gone, see STUB_SYSCALL_MMAP in skas/stub.c. Nothing above
++		 * notices that.
++		 */
++		rcu_read_lock();
++		pte = virt_to_pte(mm, address);
++		present = pte && pte_present(READ_ONCE(*pte));
++		if (present && is_user) {
++			atomic_long_or(_PAGE_NEEDSYNC, (atomic_long_t *)pte);
++			um_tlb_mark_sync(mm, address & PAGE_MASK,
++					 (address & PAGE_MASK) + PAGE_SIZE);
++		}
++		rcu_read_unlock();
++	} while (!present);
  	err = 0;
  
-+	/*
-+	 * The entry can be right already and only the host's mapping gone, see
-+	 * STUB_SYSCALL_MMAP in skas/stub.c. Nothing above notices that.
-+	 */
-+	if (is_user) {
-+		atomic_long_or(_PAGE_NEEDSYNC, (atomic_long_t *)pte);
-+		um_tlb_mark_sync(mm, address & PAGE_MASK,
-+				 (address & PAGE_MASK) + PAGE_SIZE);
-+	}
-+
  	/*
- 	 * The fault is resolved but not yet published to the stub -- that
- 	 * happens in one batched handoff on the way back to userspace. Piggy-
-@@ -513,7 +524,11 @@ static void show_segv_info(struct uml_pt_regs *regs)
+@@ -513,7 +526,11 @@ static void show_segv_info(struct uml_pt_regs *regs)
  	struct task_struct *tsk = current;
  	struct faultinfo *fi = UPT_FAULTINFO(regs);
  
@@ -2289,7 +2562,7 @@ index bb764525e..73c71b813 100644
  		return;
  
  	if (!printk_ratelimit())
-@@ -690,7 +705,14 @@ void relay_signal(int sig, struct siginfo *si, struct uml_pt_regs *regs,
+@@ -690,7 +707,14 @@ void relay_signal(int sig, struct siginfo *si, struct uml_pt_regs *regs,
  	if ((err == 0) && (siginfo_layout(sig, code) == SIL_FAULT)) {
  		struct faultinfo *fi = UPT_FAULTINFO(regs);
  		current->thread.arch.faultinfo = *fi;
