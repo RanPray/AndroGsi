@@ -27,8 +27,11 @@ It is the sibling of Androi, which does the same with iOS, and of AndroPC, which
 | XOS 17 (Android 17) | Home screen, on a computer. It may say once that the device has an internal problem; OK closes that |
 | OriginOS 7 (Android 17, vivo PD2606) | Home screen, on a computer |
 | Nothing OS 4.0 (Android 16) | Its own first setup, on a computer |
+| ColorOS 17 (Android 17) | Home screen, on a computer |
+| ColorOS 16 (Android 16) | Its own first setup, on a computer |
+| HyperOS 3, Xiaomi 17's own firmware | Home screen, on a computer. Some icons stay empty |
 | Flyme (Android 15) | Lock screen, on a computer |
-| HarmonyOS NEXT 5.1 | Home screen, on a computer, drawn by the CPU. It refuses HAPs so far |
+| HarmonyOS NEXT 5.1 | Home screen, on a computer, drawn by the CPU. It takes HAPs with a signature that HarmonyOS accepts; AppGallery does not open yet |
 
 ## What a zip has to hold
 
