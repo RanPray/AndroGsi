@@ -138,64 +138,15 @@
  #ifdef WIN32
     ID3D11Texture2D *d3d_tex2d;
  #endif
---- a/src/vrend_renderer.c	2026-12-28 23:28:50.274682848 +0000
-+++ b/src/vrend_renderer.c	2026-12-28 23:29:08.820563985 +0000
-@@ -5669,6 +5669,50 @@
-    ctx->sub->prog = prev_prog;
- }
+--- a/src/vrend_renderer.c	2026-12-28 23:46:04.563241126 +0000
++++ b/src/vrend_renderer.c	2026-12-28 23:46:04.584690370 +0000
+@@ -7749,6 +7749,9 @@
  
-+/* TEMPORARY: what a drawing without an effect was made of. */
-+static void androgsi_look(struct vrend_context *ctx, const struct pipe_draw_info *info)
-+{
-+   static struct { char name[64]; int id; unsigned n; } seen[64];
-+   struct vrend_sub_context *sub = ctx->sub;
-+   char text[1800]; int at = 0, i, k; GLint v[4] = {0}, b[4] = {0}, n = 0, x[4] = {0}; unsigned char px[4] = {0}; GLenum e, fb;
-+#define ADD(...) do { if (at < (int)sizeof(text) - 200) at += snprintf(text + at, sizeof(text) - at, __VA_ARGS__); } while (0)
-+   for (i = 0; i < 63 && seen[i].id && seen[i].id != ctx->ctx_id; i++);
-+   seen[i].id = ctx->ctx_id;
-+   n = ++seen[i].n;
-+   e = glGetError();
-+   if (n != 1 && n != 2 && n != 60 && n != 61 && n != 400 && n != 401)
-+      return;
-+   glGetIntegerv(GL_VIEWPORT, v); glGetIntegerv(GL_SCISSOR_BOX, b);
-+   fb = glCheckFramebufferStatus(GL_FRAMEBUFFER);
-+   ADD("look %d %s.%d draw %d: error %x fb %x view %d,%d,%d,%d scissor %d %d,%d,%d,%d mode %d count %d inst %d", ctx->ctx_id, ctx->debug_name, sub->sub_ctx_id, n, e, fb,
-+      v[0], v[1], v[2], v[3], glIsEnabled(GL_SCISSOR_TEST), b[0], b[1], b[2], b[3], info->mode, info->count, info->instance_count);
-+   glGetIntegerv(GL_CURRENT_PROGRAM, x); ADD(" prog %d", x[0]);
-+   if (x[0]) { GLint l = 0; glGetProgramiv(x[0], GL_LINK_STATUS, &l); ADD(" link %d", l); }
-+   ADD(" colour %d discard %d cull %d depth %d stencil %d y %f", sub->hw_blend_state.rt[0].colormask, glIsEnabled(GL_RASTERIZER_DISCARD), glIsEnabled(GL_CULL_FACE), glIsEnabled(GL_DEPTH_TEST), glIsEnabled(GL_STENCIL_TEST), sub->sysvalue_data.winsys_adjust_y);
-+   for (i = 0; i < sub->nr_cbufs; i++)
-+      if (sub->surf[i]) ADD(" | into %u is %d %ux%u", sub->surf[i]->id, glIsTexture(sub->surf[i]->id), sub->surf[i]->texture->base.width0, sub->surf[i]->texture->base.height0);
-+#define BUFFER(what, res, off) do { \
-+      GLint size = -1; float *m; glBindBuffer(GL_COPY_READ_BUFFER, (res)->id); glGetBufferParameteriv(GL_COPY_READ_BUFFER, GL_BUFFER_SIZE, &size); \
-+      ADD(" | %s %u size %d of %u at %u:", what, (res)->id, size, (res)->base.width0, (unsigned)(off)); \
-+      if (size >= (int)(off) + 32 && (m = glMapBufferRange(GL_COPY_READ_BUFFER, off, 32, GL_MAP_READ_BIT))) { for (k = 0; k < 8; k++) ADD(" %g", m[k]); glUnmapBuffer(GL_COPY_READ_BUFFER); } \
-+      glBindBuffer(GL_COPY_READ_BUFFER, 0); } while (0)
-+   for (i = 0; i < sub->num_vbos && i < 3; i++)
-+      if (sub->vbo[i].base.buffer) BUFFER("vertices", (struct vrend_resource *)sub->vbo[i].base.buffer, sub->vbo[i].base.buffer_offset);
-+   if (info->indexed && sub->ib.buffer) BUFFER("indices", (struct vrend_resource *)sub->ib.buffer, sub->ib.offset);
-+   for (k = 0; k < 0; k++);
-+   for (int s = 0; s < 2; s++) {
-+      if (sub->cbs[s][1].buffer) BUFFER(s ? "fs1" : "vs1", (struct vrend_resource *)sub->cbs[s][1].buffer, sub->cbs[s][1].buffer_offset);
-+      if (sub->consts[s].consts) { ADD(" | consts%d %u:", s, sub->consts[s].num_consts); for (i = 0; i < 8 && i < (int)sub->consts[s].num_consts; i++) ADD(" %g", ((float *)sub->consts[s].consts)[i]); }
-+   }
-+   for (i = 0; i < sub->views[1].num_views && i < 4; i++) {
-+      struct vrend_sampler_view *w = sub->views[1].views[i];
-+      if (w) ADD(" | view %d: %u of %u is %d %d %ux%u target %x", i, w->id, w->texture->id, glIsTexture(w->id), glIsTexture(w->texture->id), w->texture->base.width0, w->texture->base.height0, w->target);
-+   }
-+   glReadPixels(v[0] + v[2] / 2, v[1] + v[3] / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
-+   ADD(" | middle %02x%02x%02x%02x error %x", px[0], px[1], px[2], px[3], glGetError());
-+   virgl_error("%s\n", text);
-+}
-+
- int vrend_draw_vbo(struct vrend_context *ctx,
-                    const struct pipe_draw_info *info,
-                    uint32_t cso, uint32_t indirect_handle,
-@@ -5955,6 +5999,7 @@
+    vrend_renderer_create_sub_ctx(grctx, 0);
+    vrend_renderer_set_sub_ctx(grctx, 0);
++   /* AndroGsi: the new OpenGL context is current now, which the one before was still taken for: what it drew next went into the new one. */
++   vrend_state.current_ctx = NULL;
++   vrend_state.current_hw_ctx = NULL;
  
-    if (use_advanced_blending)
-       glDisable(GL_BLEND);
-+   androgsi_look(ctx, info);
-    return 0;
- }
+    grctx->shader_cfg.glsl_version = vrender_get_glsl_version();
  

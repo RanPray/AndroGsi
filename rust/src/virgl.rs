@@ -296,4 +296,22 @@ mod tests {
             }).join().unwrap();
         }
     }
+    /// A program that starts in between leaves the drawing of the one before in its own place.
+    #[test]
+    fn between() {
+        if !super::usable() { eprintln!("no virglrenderer here"); return; }
+        std::thread::spawn(|| {
+            let v = super::Virgl::start().unwrap();
+            assert!(v.context(1, true) && v.create([1, 2, 67, 2, 64, 64, 1, 1, 0, 0, 1]));
+            v.link(1, 1, true);
+            let clear = |c: [f32; 4]| [8 << 16 | 7, 4, c[0].to_bits(), c[1].to_bits(), c[2].to_bits(), c[3].to_bits(), 0, 0, 0];
+            // A surface of the picture, which is then what is drawn into.
+            let mut first = vec![5 << 16 | 8 << 8 | 1, 5, 1, 67, 0, 0, 3 << 16 | 5, 1, 0, 5];
+            first.extend(clear([1.0, 0.0, 0.0, 1.0]));
+            assert!(v.submit(1, &mut first));
+            assert!(v.context(2, true));
+            assert!(v.submit(1, &mut clear([0.0, 1.0, 0.0, 1.0])));
+            assert_eq!(v.read(1, [32, 32, 1, 1]).unwrap(), [0, 255, 0, 255]);
+        }).join().unwrap();
+    }
 }
