@@ -9,6 +9,7 @@
 #include <dlfcn.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/system_properties.h>
 #include <unistd.h>
 
 #define NAME "vendor.honor.hardware.hwfactoryinterface.IHwFactoryInterface"
@@ -79,6 +80,8 @@ static binder_status_t light(AIBinder* b, transaction_code_t c, const AParcel* i
 int main(int n, char** a) {
     int lights = n && strstr(a[0], "lights");
     if (!lights && access("/system/framework/vendor.honor.hardware.hwfactoryinterface-V1-java.jar", F_OK)) return 0;
+    // Its display program ends itself over layers whose vote for a frame rate it does not know there. With the rule off it never asks.
+    if (!lights) __system_property_set("ro.surface_flinger.enable_frame_rate_override", "false");
     // libbinder_ndk has these for vendors, not for apps, and the NDK does not know them.
     void (*stable)(AIBinder*) = (void (*)(AIBinder*))dlsym(RTLD_DEFAULT, "AIBinder_markVintfStability");
     binder_exception_t (*add)(AIBinder*, const char*) = (binder_exception_t (*)(AIBinder*, const char*))dlsym(RTLD_DEFAULT, "AServiceManager_addService");
