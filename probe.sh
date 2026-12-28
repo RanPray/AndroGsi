@@ -27,9 +27,20 @@ python3 /tmp/p.py rom.zip
 mkdir data; ANDROGSI_DATA=$PWD/data ../b/rust/target/release/androgsi-cli import rom.zip 2>/dev/null | tail -4; rm rom.zip; ls -la data/os/1; mkdir m
 T=$(ls -d $ANDROID_HOME/build-tools/* | tail -1); n=0
 for i in data/os/1/*.img; do file -s $i | cut -c1-150; mkdir -p m/$n; sudo mount -o ro,loop $i m/$n && { echo "== $n $i"; sudo ls m/$n; }; n=$((n+1)); done
-sudo find m -name 'SettingsProvider*' | head -20
-for a in $(sudo find m -name 'SettingsProvider*.apk'); do ls -la $a; unzip -l $a | tail -15; $T/aapt2 dump resources $a 2>&1 | head -60 | cut -c1-160; done
-sudo find m -name '*.apk' -path '*framework*' | xargs ls -la
-for a in $(sudo find m -name '*.apk' -path '*framework*'); do echo "-- $a"; $T/aapt2 dump packagename $a; $T/aapt2 dump resources $a 2>/dev/null | grep '^Package' ; done
-J=$(sudo find m -name framework.jar | head -1); mkdir fj; (cd fj; unzip -q -o ../$J '*.dex'); for d in fj/*.dex; do $T/dexdump -d $d 2>/dev/null > d.txt; grep -l "MFVSysResource" d.txt && { grep -n "Class descriptor.*MFVSysRes" d.txt; grep -n "MFVSysResource" d.txt | cut -c1-200 | head -40; }; done
-sudo cat m/*/build.prop m/*/system/build.prop m/*/etc/build.prop 2>/dev/null | grep -iE "nubia|zte|mifavor|mfv|device|overlay|characteristics" | head -40
+
+S=m/1/system; sudo grep -rl "framework-zte-res" $S/framework $S/lib64 $S/bin $S/etc 2>/dev/null
+mkdir fj; for j in framework services; do mkdir fj/$j; (cd fj/$j; sudo unzip -q -o ../../$S/framework/$j.jar '*.dex'); done; sudo chmod -R a+r fj
+cat > /tmp/q.py <<'P'
+import sys,re
+w=sys.argv[2:]; cur=[]; name=''
+def out():
+    t='\n'.join(cur)
+    if any(x in t for x in w): print('#### '+name); print('\n'.join(l[:190] for l in [re.sub(r'^[0-9a-f]+: [0-9a-f .]+\|','|',l.strip()) for l in cur][:260]))
+for l in open(sys.argv[1],errors='replace'):
+    if re.match(r'^[0-9a-f]+: +\|\[',l) or re.match(r'^[0-9a-f]{6}:.*\|\[[0-9a-f]+\]',l): out(); cur=[]; name=l.strip()
+    cur.append(l.rstrip())
+out()
+P
+for d in fj/*/*.dex; do $T/dexdump -d $d 2>/dev/null > d.txt; grep -q "framework-zte-res\|framework-res-zpub" d.txt && { echo "=== $d"; python3 -I /tmp/q.py d.txt framework-zte-res framework-res-zpub; }; done | head -900
+for l in $S/lib64/libandroidfw.so $S/lib64/libandroid_runtime.so $S/bin/idmap2d; do echo "-- $l"; sudo strings $l | grep -iE "zte|zpub|mifavor|androidzte|framework-res" | head -20; done
+sudo cat $S/build.prop m/0/etc/build.prop m/2/etc/build.prop | grep -v "^#" | grep -iE "zte|mfv|mifavor|nubia|redmagic|characteristics|feature" | head -40
