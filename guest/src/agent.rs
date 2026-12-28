@@ -219,8 +219,8 @@ fn harmony() -> ! {
             sh("timeout 20 uitest uiInput swipe 360 1500 360 300 2000");
             std::thread::sleep(Duration::from_secs(100));
             // Its shop: does it open, and if not, why.
-            sh("hilog -b I; hilog -r; aa start -b com.huawei.hmsapp.appgallery -a MainAbility; sleep 12; hilog -x > /data/local/tmp/s.txt; wc -l /data/local/tmp/s.txt; grep -nE '/(foundation|com.ohos.sceneboard|appspawn|nwebspawn)/' /data/local/tmp/s.txt | grep -E 'C013|C042|C011|A0[0-9A-F]{4}/com.ohos.scene' | grep -vE 'C01719' | head -260 | cut -c1-330");
-            sh("hilog -b W; ps -ef | grep -i gallery");
+            sh("hilog -b D; hilog -Q domainoff; hilog -r; aa start -b com.huawei.hmsapp.appgallery -a MainAbility; sleep 6; hilog -x > /data/local/tmp/s.txt; wc -l /data/local/tmp/s.txt; grep -vE 'AppGalleryService|render_service|hianalytics|C01719|MUSL' /data/local/tmp/s.txt | head -420 | cut -c1-250");
+            sh("hilog -b W; param get | grep -iE 'appgallery|ohos.boot.hardware|abilityms|sceneboard'; bm dump -n com.huawei.hmsapp.appgallery | grep -iE 'enabled|\"(removable|isSystemApp|process|state|status)\"|disable' | sort | uniq -c | head -20");
         });
     }
     std::thread::spawn(busiest);
