@@ -219,10 +219,8 @@ fn harmony() -> ! {
             sh("timeout 20 uitest uiInput swipe 360 1500 360 300 2000");
             std::thread::sleep(Duration::from_secs(100));
             // Its shop: does it open, and if not, why.
-            sh("cd /data/log/faultlog/faultlogger; head -c 3500 $(ls -t cppcrash-huks* | head -1)");
-            sh("hilog -r; aa start -b com.huawei.hmsapp.appgallery -a MainAbility; sleep 25; ps -ef | grep -i gallery; aa dump -a | grep -iE 'gallery|state #' | head -40");
-            sh("hilog -x | grep -iE 'appgallery|MainAbility' | grep -vE 'SockOpt|C02D|C01719' | head -120 | cut -c1-260");
-            sh("ls -t /data/log/faultlog/faultlogger | head -8; cd /data/log/faultlog/faultlogger; for f in $(ls -t | grep -i gallery | head -2); do head -c 3500 $f; done");
+            sh("hilog -b I; hilog -r; aa start -b com.huawei.hmsapp.appgallery -a MainAbility; sleep 12; hilog -x > /data/local/tmp/s.txt; wc -l /data/local/tmp/s.txt; grep -nE '/(foundation|com.ohos.sceneboard|appspawn|nwebspawn)/' /data/local/tmp/s.txt | grep -E 'C013|C042|C011|A0[0-9A-F]{4}/com.ohos.scene' | grep -vE 'C01719' | head -260 | cut -c1-330");
+            sh("hilog -b W; ps -ef | grep -i gallery");
         });
     }
     std::thread::spawn(busiest);
