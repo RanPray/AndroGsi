@@ -278,6 +278,7 @@ jobs:
           echo "====== the computer's kernel"; sudo dmesg | tail -n 25; free -m; df -h /dev/shm | tail -1
           grep -E '^(apk|picture|stuck|androgsi:|INFO speed)|androgsi: (stage|busy|compiled)|messages dropped|fresh code|code in pages|yuv: |Fatal signal' out/run.txt; ! grep -qE 'fresh code: FAILED|used before: FAILED|yuv: .*WRONG|virgl: cannot start|still holds the GPU' out/run.txt || BAD=1; echo ======
           head -c 900000 out/run.txt; echo; echo ======; tail -n 150 out/run.txt; cp data/*.log data/crashes.txt out/ || true; ls -la out/crashes.txt
+          grep -aE -A40 '^"main" prio|^(Process|Subject): ' out/crashes.txt | head -n 400 || true
           echo; echo ====== system.log; tail -c 500000 out/system.log
           .github/pictures.sh out; [ -z "${BAD:-}" ]
       - uses: actions/upload-artifact@v4
