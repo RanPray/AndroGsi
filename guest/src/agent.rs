@@ -219,9 +219,10 @@ fn harmony() -> ! {
             sh("timeout 20 uitest uiInput swipe 360 1500 360 300 2000");
             std::thread::sleep(Duration::from_secs(100));
             // Its shop: does it open, and if not, why.
-            sh("aa start -b com.huawei.hmsapp.appgallery -a MainAbility; sleep 20; timeout 30 uitest dumpLayout -p /data/local/tmp/g.json; grep -oE '\"(text|bundleName)\":\"[^\"]+\"' /data/local/tmp/g.json | sort | uniq -c | sort -rn | head -40; aa dump -l | grep -iE 'appgallery|FOREGROUND' | head; ls -t /data/log/faultlog/faultlogger | head -20; cd /data/log/faultlog/faultlogger; for f in $(ls -t | grep -i appgallery | head -2); do head -c 3500 $f; done; hilog -x | grep -iE 'appgallery' | grep -E ' [EF] ' | tail -30 | cut -c1-260");
-            std::thread::sleep(Duration::from_secs(20));
-            sh("hilog -x | grep -E 'BMS' | grep -E ' [EF] ' | tail -8 | cut -c1-260");
+            sh("cd /data/log/faultlog/faultlogger; head -c 3500 $(ls -t cppcrash-huks* | head -1)");
+            sh("hilog -r; aa start -b com.huawei.hmsapp.appgallery -a MainAbility; sleep 25; ps -ef | grep -i gallery; aa dump -a | grep -iE 'gallery|state #' | head -40");
+            sh("hilog -x | grep -iE 'appgallery|MainAbility' | grep -vE 'SockOpt|C02D|C01719' | head -120 | cut -c1-260");
+            sh("ls -t /data/log/faultlog/faultlogger | head -8; cd /data/log/faultlog/faultlogger; for f in $(ls -t | grep -i gallery | head -2); do head -c 3500 $f; done");
         });
     }
     std::thread::spawn(busiest);
