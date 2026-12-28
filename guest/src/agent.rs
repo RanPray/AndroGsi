@@ -257,6 +257,11 @@ fn watch() {
             for l in &ours[ours.len().saturating_sub(200)..] { say(&format!("log: {l}")); }
         }
         zygote = now;
+        // What a start that does not end waits for.
+        if round == 60 && prop("sys.boot_completed") != "1" {
+            let line = "getprop | grep -iE 'boot(anim|_comp|ed)|user_id|provision'; dumpsys window | grep -iE 'boot|mCurrentFocus|mFocusedApp|drawn|DisplayEnabled|SystemReady|awake|ScreenOn' | head -40; dumpsys activity activities | grep -iE 'ResumedActivity|boot|topActivity=' | head; dumpsys activity broadcasts | grep -iE 'BOOT_COMPLETED' | head -8; dumpsys package com.hihonor.android.launcher | grep -c Activity; P=$(pidof system_server); debuggerd -b $P | grep -A24 '\"main\"\\|\"android.display\"\\|\"ActivityManager\"\\|sysTid='$P | head -80";
+            if let Ok(o) = Command::new("/system/bin/sh").args(["-c", line]).output() { String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).lines().for_each(|l| say(&format!("wait: {l}"))); }
+        }
         for (was, path) in &mut known {
             let Ok(now) = std::fs::read(&*path) else { continue };
             let bad: Vec<_> = (0..was.len().min(now.len())).step_by(4096).filter(|&at| was[at..(at + 4096).min(was.len())] != now[at..(at + 4096).min(now.len())]).collect();
