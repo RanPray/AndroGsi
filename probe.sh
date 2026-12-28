@@ -1,16 +1,19 @@
-cd "$(mktemp -d)"; npm init -y >/dev/null; npm i playwright-core@1 2>&1 | tail -1
-cat > p.js <<'J'
-const { chromium } = require('playwright-core');
-(async () => {
-  const b = await chromium.launch({ channel: 'chrome' }); const p = await (await b.newContext({ acceptDownloads: true })).newPage();
-  p.context().on('request', r => { if (/dlcdn|webapi|\.zip/i.test(r.url())) console.log('request', r.url()); });
-  await p.goto('https://rog.asus.com/phones/rog-phone-9-pro/helpdesk_bios/', { waitUntil: 'domcontentloaded', timeout: 60000 });
-  await p.getByRole('button', { name: 'Reject all' }).click({ timeout: 30000 }).catch(e => console.log('no banner'));
-  await p.getByRole('button', { name: 'DOWNLOAD', exact: true }).first().waitFor({ timeout: 60000 });
-  const d = p.context().waitForEvent('page', { timeout: 20000 }).catch(() => null), e = p.waitForEvent('download', { timeout: 20000 }).catch(() => null);
-  await p.getByRole('button', { name: 'DOWNLOAD', exact: true }).first().click();
-  for (const x of [await e, await d]) if (x) { console.log('address', x.url()); if (x.cancel) { console.log(x.suggestedFilename()); await x.cancel(); } }
-  await b.close();
-})().catch(e => { console.log('failed', e.message.slice(0, 400)); process.exit(0); });
-J
-timeout 200 node p.js
+cat > /tmp/z.py <<'P'
+import urllib.request,zipfile,io,sys
+class R(io.RawIOBase):
+    def __init__(s,u):
+        s.u=u; s.p=0; r=urllib.request.urlopen(urllib.request.Request(u,method='HEAD')); s.n=int(r.headers['Content-Length']); print(u, s.n, r.headers['Last-Modified'])
+    def seekable(s): return True
+    def readable(s): return True
+    def seek(s,o,w=0): s.p=o if w==0 else s.p+o if w==1 else s.n+o; return s.p
+    def tell(s): return s.p
+    def read(s,n=-1):
+        if n<0: n=s.n-s.p
+        if n==0 or s.p>=s.n: return b''
+        b=urllib.request.urlopen(urllib.request.Request(s.u,headers={'Range':f'bytes={s.p}-{min(s.p+n,s.n)-1}'})).read(); s.p+=len(b); return b
+z=zipfile.ZipFile(R(sys.argv[1]))
+for i in z.infolist(): print('file',i.filename,i.file_size,i.compress_type)
+for i in z.infolist():
+    if i.file_size<5000 and i.filename.endswith(('.txt','metadata')): print('==',i.filename); print(z.read(i)[:1800].decode(errors='replace'))
+P
+for u in https://rom.download.nubia.com/Europe/NX809J/REDMAGICOS11.0.19/update.zip https://rom.download.nubia.com/Europe%26Asia/NX809J/REDMAGICOS11.0.19MR2/update.zip; do timeout 60 python3 /tmp/z.py $u; done
