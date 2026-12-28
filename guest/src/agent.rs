@@ -219,8 +219,8 @@ fn harmony() -> ! {
             sh("timeout 20 uitest uiInput swipe 360 1500 360 300 2000");
             std::thread::sleep(Duration::from_secs(100));
             // Its shop: does it open, and if not, why.
-            sh("hilog -b I; hilog -r; aa start -b com.huawei.hmsapp.appgallery -a MainAbility; sleep 8; timeout 20 hilog -x > /data/local/tmp/s.txt; wc -l /data/local/tmp/s.txt; grep -vE 'AppGalleryService|render_service|hianalytics|C01719|MUSL' /data/local/tmp/s.txt | head -420 | cut -c1-250");
-            sh("hilog -b W; param get | grep -iE 'appgallery|ohos.boot.hardware|abilityms|sceneboard'; bm dump -n com.huawei.hmsapp.appgallery | grep -iE 'enabled|\"(removable|isSystemApp|process|state|status)\"|disable' | sort | uniq -c | head -20");
+            sh("for a in 'com.huawei.hmos.calculator CalculatorAbility' 'com.huawei.hmos.settings com.huawei.hmos.settings.MainAbility'; do set -- $a; aa start -b $1 -a $2; sleep 12; echo \"$1: $(ps -ef | grep -c \"[0-9] $1\")\"; timeout 30 uitest dumpLayout -p /data/local/tmp/g.json; grep -oE '\"(text|bundleName)\":\"[^\"]+\"' /data/local/tmp/g.json | sort -u | head -12; done; snapshot_display -f /data/local/tmp/a.jpeg | tail -1");
+            sh("uitest uiInput keyEvent Home; sleep 5; hilog -b D; hilog -r; uitest uiInput click 107 240; sleep 15; timeout 20 hilog -x > /data/local/tmp/s.txt; hilog -b W; echo \"shop: $(ps -ef | grep -c '[0-9] com.huawei.hmsapp.appgallery')\"; cut -d/ -f2 /data/local/tmp/s.txt | sort | uniq -c | sort -rn | head -12; grep -E '/(foundation|com.ohos.sceneboard|appspawn)/' /data/local/tmp/s.txt | grep -iE 'start|launch|intercept|gallery|abilit|spawn|session' | head -160 | cut -c1-260");
         });
     }
     std::thread::spawn(busiest);
