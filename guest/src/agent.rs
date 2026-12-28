@@ -255,6 +255,8 @@ fn watch() {
             let ours: Vec<_> = log.lines().filter(|l| l.contains(&format!("({zygote:>5})")) || ["F/", "E/AndroidRuntime", "E/Zygote", "DEBUG"].iter().any(|t| l.contains(t))).collect();
             say(&format!("watch: zygote {zygote} is {now} now; {} lines, {} of it", log.lines().count(), ours.len()));
             for l in &ours[ours.len().saturating_sub(200)..] { say(&format!("log: {l}")); }
+            // An end without a word of its own: what everybody said last.
+            if ours.len() < 20 { let all: Vec<_> = log.lines().collect(); for l in &all[all.len().saturating_sub(250)..] { say(&format!("log: {}", l.chars().take(200).collect::<String>())); } }
         }
         zygote = now;
         // What a start that does not end waits for.
