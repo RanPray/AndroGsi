@@ -73,6 +73,7 @@ readelf --dyn-syms -W lib64/androgsi/*.so | grep -oE 'UND AApex[A-Za-z_]+' | sor
 # ColorOS and OxygenOS load an update of their own into netd, which their GSIs leave out; init.rs puts this one there, which does nothing.
 mkdir -p lib64/androgsi/netd
 echo 'extern "C" { void get_instance() {} void initIptableRestore(void*, void*, void*) {} int dispatch_cmd() { return 0; } int dump_cmd() { return 0; } }' | "$CXX" -O2 -nostdlib++ -shared -x c++ -o lib64/androgsi/netd/liboplusNetd.so -
+"${CXX%++}" -O2 -Wall -Wl,-z,undefs -o bin/hw/androgsi-honor "$HERE/honor.c" -lbinder_ndk
 "$CXX" -O2 -static-libstdc++ -o bin/hw/android.hardware.audio.service "$HERE/audio.cpp"
 setfattr -h -n security.selinux -v u:object_r:hal_audio_default_exec:s0 bin/hw/android.hardware.audio.service
 

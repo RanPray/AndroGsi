@@ -95,6 +95,14 @@ service androgsi-agent /vendor/bin/androgsi-agent
     group shell inet readproc
     seclabel u:r:init:s0
 
+# For MagicOS (honor.c); elsewhere it leaves at once.
+service androgsi-honor /vendor/bin/hw/androgsi-honor
+    class early_hal
+    user system
+    group system
+    seclabel u:r:init:s0
+    oneshot
+
 # How far the start has come, for the app (machine.rs).
 on post-fs-data
     write /dev/kmsg "<2>androgsi: stage data"
