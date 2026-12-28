@@ -125,33 +125,19 @@
        return ret;
  
     *out = info;
---- a/src/mesa/main/texobj.c	2026-12-28 13:55:06.649210653 +0000
-+++ b/src/mesa/main/texobj.c	2026-12-28 13:55:06.664488546 +0000
-@@ -45,6 +45,7 @@
- #include "program/prog_instruction.h"
- #include "texturebindless.h"
- #include "util/u_memory.h"
-+#include "util/log.h"
- #include "util/u_inlines.h"
- #include "api_exec_decl.h"
+--- a/src/mesa/main/texobj.c	2026-12-28 14:11:31.617955006 +0000
++++ b/src/mesa/main/texobj.c	2026-12-28 14:11:31.633244634 +0000
+@@ -875,7 +875,12 @@
+                const struct gl_texture_image *img = t->Image[face][i];
  
-@@ -685,6 +686,19 @@
-       _mesa_debug(NULL, "Texture Obj %d incomplete because: %s\n", t->Name, s);
-    }
- 
-+   static int said;
-+   if (said < 120) {
-+      va_list args;
-+      char why[100];
-+      const struct gl_texture_image *i = t->Image[0][t->Attrib.BaseLevel];
-+      said++;
-+      va_start(args, fmt);
-+      vsnprintf(why, sizeof(why), fmt, args);
-+      va_end(args);
-+      mesa_loge("incomplete %s: texture %u of 0x%x, levels %d to %d, %dx%d, 0x%x/%s, immutable %d, external %d: %s", bm == BASE ? "base" : "mipmap", t->Name, t->Target,
-+                t->Attrib.BaseLevel, t->Attrib.MaxLevel, i ? i->Width : -1, i ? i->Height : -1, i ? i->InternalFormat : 0, i ? _mesa_get_format_name(i->TexFormat) : "-", t->Immutable, t->External, why);
-+   }
-+
-    if (bm == BASE)
-       t->_BaseComplete = GL_FALSE;
-    t->_MipmapComplete = GL_FALSE;
+                if (!img) {
+-                  incomplete(t, MIPMAP, "TexImage[%d] is missing", i);
++                  /* AndroGsi: HyperOS 4's home screen asks for smaller levels
++                   * of its icons and never makes them.  Draw the levels that
++                   * are there: the rule's black squares help nobody.
++                   */
++                  t->_MaxLevel = i - 1;
++                  t->_MaxLambda = (GLfloat) (i - 1 - baseLevel);
+                   return;
+                }
+                if (img->InternalFormat != baseImage->InternalFormat ||
