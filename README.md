@@ -30,6 +30,7 @@ It is the sibling of Androi, which does the same with iOS, and of AndroPC, which
 | ColorOS 17 (Android 17) | Home screen, on a computer |
 | ColorOS 16, OxygenOS 16, MagicOS 10 (Android 16) | Their own first setup, on a computer |
 | HyperOS 3, Xiaomi 17's own firmware | Home screen, on a computer. Some icons stay empty |
+| ROG Phone 9's own firmware (Android 16) | Home screen, on a computer. ASUS's own "confidential" mark lies over it |
 | Flyme (Android 15) | Lock screen, on a computer |
 | HarmonyOS NEXT 5.1 | Home screen, on a computer, drawn by the CPU. It takes HAPs with a signature that HarmonyOS accepts; AppGallery opens as far as its terms |
 
