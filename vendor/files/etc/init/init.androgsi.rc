@@ -118,6 +118,15 @@ on property:sys.boot_completed=1
     write /dev/kmsg "<2>androgsi: stage home"
     start androgsi-agent
 
+# Android is done only when its boot animation has ended. MagicOS's hides and stays.
+service androgsi-late /vendor/bin/androgsi-agent late
+    user root
+    seclabel u:r:init:s0
+    disabled
+    oneshot
+on property:service.bootanim.exit=1
+    start androgsi-late
+
 # For the test, see watch() in agent.rs.
 service androgsi-watch /vendor/bin/androgsi-agent watch
     user root

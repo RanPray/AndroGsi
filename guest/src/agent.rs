@@ -349,6 +349,14 @@ fn cmd(line: &str) -> bool {
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("harmony") { harmony(); }
     if std::env::args().nth(1).as_deref() == Some("watch") { return watch(); }
+    if std::env::args().nth(1).as_deref() == Some("late") {
+        std::thread::sleep(Duration::from_secs(15));
+        if prop("init.svc.bootanim") == "running" && prop("service.bootanim.exit") == "1" {
+            say("the boot animation does not end by itself");
+            let _ = Command::new("/system/bin/setprop").args(["ctl.stop", "bootanim"]).status();
+        }
+        return;
+    }
     if std::env::args().nth(1).as_deref() == Some("gpu-memory") {
         if let Err(e) = gpu_memory() { println!("androgsi: no count of the GPU's memory: {e}"); std::process::exit(1); }
         return;
