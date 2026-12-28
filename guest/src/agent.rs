@@ -184,10 +184,29 @@ fn token_of(all: &str, name: &str) -> Option<u64> {
     one.split_once("\"tokenId\":")?.1.trim_start().split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()
 }
 
+/// The GSI's init puts an empty file where the kernel's access tokens are asked for, as most kernels have none. Ours has: without the
+/// device every program is nobody, and nobody may install a HAP.
+fn tokens() {
+    use std::os::unix::fs::FileTypeExt;
+    let (at, new) = ("/dev/access_token_id", "/dev/.access_token_id");
+    let Some(minor) = std::fs::read_to_string("/proc/misc").unwrap_or_default().lines().find_map(|l| l.trim().strip_suffix(" access_token_id")?.trim().parse().ok()) else { return say("no access tokens in this kernel") };
+    for _ in 0..30_000 {
+        if std::fs::symlink_metadata(at).is_ok_and(|m| !m.file_type().is_char_device()) {
+            let (c, n) = (std::ffi::CString::new(at).unwrap(), std::ffi::CString::new(new).unwrap());
+            // Safety: both are whole names, and the calls keep neither.
+            let done = unsafe { libc::mknod(n.as_ptr(), libc::S_IFCHR | 0o666, libc::makedev(10, minor)) == 0 && libc::chmod(n.as_ptr(), 0o666) == 0 && libc::chown(n.as_ptr(), 3020, 3020) == 0 && libc::rename(n.as_ptr(), c.as_ptr()) == 0 };
+            say(&if done { "access tokens are there".to_string() } else { format!("no access tokens: {}", std::io::Error::last_os_error()) });
+            if !done { return; }
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
 /// HarmonyOS: started by our first program, long before the system can answer anything, and it has no init.androgsi.rc.
 fn harmony() -> ! {
     let test = std::env::args().nth(2).as_deref() == Some("test");
     let param = |n: &str| run("/system/bin/param", &["get", n]);
+    std::thread::spawn(tokens);
     say("stage data");
     for (name, stage) in [("bootevent.appfwk.ready", "zygote"), ("bootevent.lockscreen.ready", "animation"), ("bootevent.boot.completed", "home")] {
         while param(name) != "true" { std::thread::sleep(Duration::from_secs(1)); }
