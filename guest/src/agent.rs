@@ -352,6 +352,10 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some("harmony") { harmony(); }
     if std::env::args().nth(1).as_deref() == Some("watch") { return watch(); }
     if std::env::args().nth(1).as_deref() == Some("late") {
+        // Honor's phone program takes a phone without telephony for a mistake: it ended three times a second, and the start never did.
+        if std::path::Path::new("/system/framework/vendor.honor.hardware.hwfactoryinterface-V1-java.jar").exists() {
+            say(if cmd("package disable-user --user 0 com.android.phone") { "Honor's phone program is off" } else { "Honor's phone program stays on" });
+        }
         std::thread::sleep(Duration::from_secs(15));
         if prop("init.svc.bootanim") == "running" && prop("service.bootanim.exit") == "1" {
             say("the boot animation does not end by itself");
@@ -379,8 +383,6 @@ fn main() {
         cmd("settings put secure user_setup_complete 1");
         cmd("settings put global device_provisioned 1");
     }
-    // Honor's phone program takes a phone without telephony for a mistake: it ended three times a second, for ever.
-    if std::path::Path::new("/system/framework/vendor.honor.hardware.hwfactoryinterface-V1-java.jar").exists() { cmd("package disable-user --user 0 com.android.phone"); }
     // Xiaomi's home screen draws its glass with Vulkan alone and ends without it; on a phone of the lowest class it draws none.
     if !prop("ro.miui.ui.version.code").is_empty() {
         for p in ["persist.sys.background_blur_supported false", "persist.sys.advanced_visual_release 0", "persist.sys.computility.cpulevel 1", "persist.sys.computility.gpulevel 1"] { let (k, v) = p.split_once(' ').unwrap(); let _ = Command::new("/system/bin/setprop").args([k, v]).status(); }
