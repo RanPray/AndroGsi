@@ -20,5 +20,6 @@
   {"rom": "nothing-16", "graphics": "gpu", "url": "https://sourceforge.net/projects/mystic-gsi-updates/files/Nothing/Nothing-Asteroids-16-2511181551-AB-20260111-MysticGSI.zip/download"},
   {"rom": "flyme-15", "graphics": "gpu", "url": "https://sourceforge.net/projects/mystic-gsi-updates/files/Flyme/Flyme-Meizu22-15-174583518-AB-20250915-MysticGSI.zip/download"},
   {"rom": "coloros-17", "graphics": "gpu", "url": "https://sourceforge.net/projects/axisgsiupdates/files/coloros/ColorOS-17-PLK110-1789230075256-18092026-AxisGSI.zip/download"},
-  {"rom": "asus-rog-phone-9", "graphics": "gpu", "page": "https://rog.asus.com/phones/rog-phone-9-pro/helpdesk_bios/", "sha256": "710343378e451cd3ac4f9f691214c083a4a055aa5eb7faa15b07c69f0c6eccd7"}
+  {"rom": "asus-rog-phone-9", "graphics": "gpu", "page": "https://rog.asus.com/phones/rog-phone-9-pro/helpdesk_bios/", "sha256": "710343378e451cd3ac4f9f691214c083a4a055aa5eb7faa15b07c69f0c6eccd7"},
+  {"rom": "redmagic-11-pro", "graphics": "gpu", "big": "https://rom.download.nubia.com/Europe%26Asia/NX809J/REDMAGICOS11.0.19MR2/update.zip"}
 ]

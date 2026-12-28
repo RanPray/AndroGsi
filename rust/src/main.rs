@@ -37,6 +37,7 @@ fn boot(seconds: u64, out: &std::path::Path) {
     let (short, density) = androgsi::settings::screen();
     let size = (short, short * 1600 / 720 / 8 * 8);
     // Stopped at once and started again, in one process: what the first start holds, the second must get.
+    machine::ECHO.store(true, std::sync::atomic::Ordering::Relaxed);
     if androgsi::settings::get("once").is_none() {
         machine::start(&os.path(), &os.name, size, density).unwrap_or_else(|e| fail(&e));
         std::thread::sleep(std::time::Duration::from_secs(3));
@@ -48,7 +49,7 @@ fn boot(seconds: u64, out: &std::path::Path) {
     // APKs are taken), `wait 5` (seconds), `battery 57 3 0 312`, `end`.
     std::thread::spawn(|| for l in std::io::stdin().lines().map_while(Result::ok) { order(&l); });
     let began = std::time::Instant::now();
-    let (mut n, mut seen) = (0, 0);
+    let mut n = 0;
     let mut last = (String::new(), began);
     while began.elapsed().as_secs() < seconds && machine::state() == machine::State::On {
         std::thread::sleep(std::time::Duration::from_secs(5));
@@ -67,9 +68,6 @@ fn boot(seconds: u64, out: &std::path::Path) {
             println!("picture {n:03} at {} s: {w}x{h}, {} colours", began.elapsed().as_secs(), colours.len());
             n += 1;
         }
-        let c = machine::CONSOLE.lock().unwrap();
-        for l in &c[seen.min(c.len())..] { println!("{l}"); }
-        seen = c.len();
     }
     std::fs::write(out.join("console.txt"), machine::CONSOLE.lock().unwrap().join("\n")).unwrap();
     println!("{:?}, {n} pictures", machine::state());

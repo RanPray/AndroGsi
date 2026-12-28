@@ -251,12 +251,11 @@ fn watch() {
         let now = prop("init.svc_debug_pid.zygote");
         if now != zygote && shown < 3 {
             shown += 1;
-            let log = Command::new("/system/bin/logcat").args(["-d", "-b", "main,system,crash", "-v", "brief", "-t", "1500", "*:I"]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
-            let ours: Vec<_> = log.lines().filter(|l| l.contains(&format!("({zygote:>5})")) || ["F/", "E/AndroidRuntime", "E/Zygote", "DEBUG"].iter().any(|t| l.contains(t))).collect();
-            say(&format!("watch: zygote {zygote} is {now} now; {} lines, {} of it", log.lines().count(), ours.len()));
-            for l in &ours[ours.len().saturating_sub(200)..] { say(&format!("log: {l}")); }
-            // An end without a word of its own: what everybody said last.
-            if ours.len() < 20 { let all: Vec<_> = log.lines().collect(); for l in &all[all.len().saturating_sub(250)..] { say(&format!("log: {}", l.chars().take(200).collect::<String>())); } }
+            let log = Command::new("/system/bin/logcat").args(["-d", "-b", "main,system,crash,events", "-v", "brief", "*:I"]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+            // Its last words: what stands before the new one's first line, without those who always complain.
+            let all: Vec<_> = log.lines().take_while(|l| !l.contains(&format!("({now:>5})"))).filter(|l| !["SWAP_", "VipSched", "PowerLogWrite", "Missing permission", "Iptables", "auditd"].iter().any(|t| l.contains(t))).collect();
+            say(&format!("watch: zygote {zygote} is {now} now; {} lines, {} before it", log.lines().count(), all.len()));
+            for l in &all[all.len().saturating_sub(160)..] { say(&format!("log: {}", l.chars().take(200).collect::<String>())); }
         }
         zygote = now;
         // What a start that does not end waits for.
@@ -377,6 +376,11 @@ fn main() {
         // Samsung's warden of heat and battery ends at once without a table of the CPU's clocks, and comes back for ever.
         "package disable-user --user 0 com.sec.android.sdhms"] {
         cmd(line);
+    }
+    // Honor's first-start pages open all the same when Google's are off.
+    if prop("ro.setupwizard.mode") == "DISABLED" && cmd("package disable-user --user 0 com.hihonor.hnstartupguide") {
+        cmd("settings put secure user_setup_complete 1");
+        cmd("settings put global device_provisioned 1");
     }
     // Samsung's first-start pages stop halfway, over a black home screen, when Google's are off: leave them out too.
     if prop("ro.setupwizard.mode") == "DISABLED" && cmd("package disable-user --user 0 com.sec.android.app.SecSetupWizard") {

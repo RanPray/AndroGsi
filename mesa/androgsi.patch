@@ -142,12 +142,13 @@
                 }
                 if (img->InternalFormat != baseImage->InternalFormat ||
 --- a/src/mesa/main/teximage.c	2026-12-28 14:28:29.965884345 +0000
-+++ b/src/mesa/main/teximage.c	2026-12-28 14:28:29.991280464 +0000
-@@ -69,6 +69,37 @@
++++ b/src/mesa/main/teximage.c	2026-12-28 14:47:03.449132915 +0000
+@@ -69,6 +69,49 @@
  #include "state_tracker/st_gen_mipmap.h"
  #include "state_tracker/st_cb_eglimage.h"
  #include "state_tracker/st_sampler_view.h"
 +#include "util/log.h"
++#include "state_tracker/st_cb_flush.h"
 +#include <unistd.h>
 +
 +/* What HyperOS 4's home screen does with its icons, for the test. */
@@ -171,6 +172,17 @@
 +   mesa_loge("home %d/%p: %s", gettid(), (void *)ctx, line);
 +}
 +
++/* Pictures that a thread loads for another one's context: a phone's driver has
++ * them there at once, this one when the loading context is flushed, which not
++ * every program asks for.
++ */
++void androgsi_loaded(struct gl_context *ctx);
++void androgsi_loaded(struct gl_context *ctx)
++{
++   if (ctx->Shared->RefCount > 1 && (!ctx->WinSysDrawBuffer || ctx->WinSysDrawBuffer->Width <= 1))
++      st_flush(st_context(ctx), NULL, 0);
++}
++
 +static int androgsi_filled(struct gl_context *ctx, GLsizei w, GLsizei h, GLenum type, const GLvoid *pixels)
 +{
 +   int n = 0;
@@ -181,7 +193,7 @@
  
  /**
   * Returns a corresponding internal floating point format for a given base
-@@ -3158,6 +3189,9 @@
+@@ -3158,6 +3201,9 @@
           GLint border, GLenum format, GLenum type,
           GLsizei imageSize, const GLvoid *pixels, bool no_error)
  {
@@ -191,7 +203,7 @@
     const char *func = compressed ? "glCompressedTexImage" : "glTexImage";
     struct gl_pixelstore_attrib unpack_no_border;
     const struct gl_pixelstore_attrib *unpack = &ctx->Unpack;
-@@ -3588,6 +3622,7 @@
+@@ -3588,6 +3634,7 @@
                           GLeglImageOES image, bool tex_storage,
                           bool tex_compression, const char *caller)
  {
@@ -199,7 +211,7 @@
     struct gl_texture_image *texImage;
     FLUSH_VERTICES(ctx, 0, 0);
  
-@@ -3830,6 +3865,9 @@
+@@ -3830,6 +3877,9 @@
                    GLsizei width, GLsizei height, GLsizei depth,
                    GLenum format, GLenum type, const GLvoid *pixels)
  {
@@ -209,6 +221,14 @@
     MESA_TRACE_FUNC();
  
     FLUSH_VERTICES(ctx, 0, 0);
+@@ -3865,6 +3915,7 @@
+           */
+       }
+    }
++   androgsi_loaded(ctx);
+    _mesa_unlock_texture(ctx, texObj);
+ }
+ 
 --- a/src/mesa/main/texstorage.c	2026-12-28 14:28:29.966015979 +0000
 +++ b/src/mesa/main/texstorage.c	2026-12-28 14:28:29.991889188 +0000
 @@ -45,6 +45,8 @@
@@ -230,17 +250,18 @@
     mesa_format texFormat;
     GLint compression = GL_SURFACE_COMPRESSION_FIXED_RATE_NONE_EXT;
 --- a/src/mesa/main/genmipmap.c	2026-12-28 14:28:29.966106631 +0000
-+++ b/src/mesa/main/genmipmap.c	2026-12-28 14:28:29.992133989 +0000
-@@ -41,6 +41,8 @@
++++ b/src/mesa/main/genmipmap.c	2026-12-28 14:47:03.450457377 +0000
+@@ -41,6 +41,9 @@
  
  #include "state_tracker/st_gen_mipmap.h"
  
 +void androgsi_say(struct gl_context *ctx, const char *fmt, ...);
++void androgsi_loaded(struct gl_context *ctx);
 +
  bool
  _mesa_is_valid_generate_texture_mipmap_target(struct gl_context *ctx,
                                                GLenum target)
-@@ -111,6 +113,7 @@
+@@ -111,6 +114,7 @@
                          struct gl_texture_object *texObj, GLenum target,
                          const char* caller)
  {
@@ -248,6 +269,14 @@
     struct gl_texture_image *srcImage;
  
     FLUSH_VERTICES(ctx, 0, 0);
+@@ -179,6 +183,7 @@
+    else {
+       st_generate_mipmap(ctx, target, texObj);
+    }
++   androgsi_loaded(ctx);
+    _mesa_unlock_texture(ctx, texObj);
+ }
+ 
 --- a/src/mesa/main/syncobj.c	2026-12-28 14:28:29.966131489 +0000
 +++ b/src/mesa/main/syncobj.c	2026-12-28 14:28:47.757724188 +0000
 @@ -74,6 +74,8 @@
@@ -283,3 +312,30 @@
     struct pipe_context *pipe = ctx->pipe;
     struct pipe_screen *screen = pipe->screen;
     struct pipe_fence_handle *fence = NULL;
+--- a/src/mesa/main/context.c	2026-12-28 14:47:03.421107017 +0000
++++ b/src/mesa/main/context.c	2026-12-28 14:47:03.445946271 +0000
+@@ -152,6 +152,8 @@
+ #include "state_tracker/st_cb_texture.h"
+ #include "state_tracker/st_cb_flush.h"
+ 
++void androgsi_say(struct gl_context *ctx, const char *fmt, ...);
++
+ #ifndef MESA_VERBOSE
+ int MESA_VERBOSE = 0;
+ #endif
+@@ -1563,6 +1565,7 @@
+ void
+ _mesa_flush(struct gl_context *ctx)
+ {
++   androgsi_say(ctx, "Flush");
+    bool async = !ctx->Shared->HasExternallySharedImages;
+    FLUSH_VERTICES(ctx, 0, 0);
+ 
+@@ -1582,6 +1585,7 @@
+ {
+    GET_CURRENT_CONTEXT(ctx);
+    ASSERT_OUTSIDE_BEGIN_END(ctx);
++   androgsi_say(ctx, "Finish");
+ 
+    FLUSH_VERTICES(ctx, 0, 0);
+ 

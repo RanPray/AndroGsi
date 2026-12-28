@@ -17,6 +17,8 @@ pub static STATE: Mutex<State> = Mutex::new(State::Off);
 pub static CONSOLE: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static GROUP: Mutex<Option<i32>> = Mutex::new(None);
 static STAGE: AtomicU8 = AtomicU8::new(0);
+/// For the test, which prints each line at once: `CONSOLE` keeps only the last few thousand.
+pub static ECHO: AtomicBool = AtomicBool::new(false);
 static BEGAN: Mutex<Option<std::time::Instant>> = Mutex::new(None);
 /// How long the ROM took to its home screen, or ran until it ended.
 static TOOK: Mutex<Option<u64>> = Mutex::new(None);
@@ -95,7 +97,8 @@ fn begin(os: &Path, name: &str, size: (u32, u32), density: u32) -> Result<(), St
     run(os, name, size, density).map_err(|e| { say(format!("androgsi: {e}")); e.to_string() })
 }
 
-fn say(l: String) { log::info!("{l}"); CONSOLE.lock().unwrap().push(l); }
+fn say(l: String) { log::info!("{l}"); echo(&l); CONSOLE.lock().unwrap().push(l); }
+fn echo(l: &str) { if ECHO.load(Relaxed) { println!("{l}"); } }
 
 /// The disks that keep what the system writes, made at its first start: /metadata comes with the app, /data is formatted by the
 /// system itself.
@@ -262,6 +265,7 @@ fn listen(mut line: File, file: &str, mark: &str) {
             let l = format!("[{:7.2}] {mark}{l}", began.elapsed().as_secs_f32());
             look(&l);
             if let Some(f) = &mut log { let _ = writeln!(f, "{l}"); }
+            echo(&l);
             let mut all = CONSOLE.lock().unwrap();
             if all.len() >= 5000 { all.drain(..1000); }
             all.push(l);
