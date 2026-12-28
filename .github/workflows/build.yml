@@ -262,7 +262,7 @@ jobs:
               timeout -s KILL 90 rust/target/release/androgsi-cli boot ${{ matrix.rom == 'lineage-24' && 50 || 45 }} s$i < /dev/null > s$i/run.txt 2>&1 || true; cp keep data/settings
               C=$(grep -E '^picture' s$i/run.txt | sed -E 's/.*, ([0-9]+) colours/\1/' | tr '\n' ' ')
               echo "====== start $i: $(awk '{m=0; for(i=1;i<=NF;i++) if($i>m) m=$i; print m>100 ? "right" : "BLANK"}' <<< "$C"): $C"
-              grep -E 'virgl: ' s$i/run.txt || true
+              grep -aE 'virgl: |bad entry|flushing stub|because the fast|kernel ended, |BUG|Oops' s$i/run.txt | head -n 40 || true
             done
             exit
           fi

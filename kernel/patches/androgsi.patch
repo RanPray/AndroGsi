@@ -1941,7 +1941,7 @@ index b344a36b4..710bba3b3 100644
  	evt->event_handler(evt);
  
 diff --git a/arch/um/kernel/tlb.c b/arch/um/kernel/tlb.c
-index 1f175716b..e12f3ef02 100644
+index 1f175716b..674bdc73e 100644
 --- a/arch/um/kernel/tlb.c
 +++ b/arch/um/kernel/tlb.c
 @@ -14,6 +14,8 @@
@@ -1953,7 +1953,7 @@ index 1f175716b..e12f3ef02 100644
  
  struct vm_ops {
  	struct mm_id *mm_idp;
-@@ -47,44 +49,68 @@ void report_enomem(void)
+@@ -47,44 +49,78 @@ void report_enomem(void)
  			"vm.max_map_count has been reached.\n");
  }
  
@@ -2000,6 +2000,16 @@ index 1f175716b..e12f3ef02 100644
 +			r = pte_read(pte);
 +			w = pte_write(pte);
 +			x = pte_exec(pte);
++			if (fd < 0) {
++				/* Something wrote over the table. Tell what, and go on without the page. */
++				pr_err("bad entry %lx for %lx of %s, in a table that holds:\n",
++				       pte_val(pte), addr, current->comm);
++				print_hex_dump(KERN_ERR, "bad entry: ", DUMP_PREFIX_OFFSET, 32, 8,
++					       (void *)((unsigned long)ptep & PAGE_MASK), 256, true);
++				ret = ops->unmap(ops->mm_idp, addr, PAGE_SIZE);
++				continue;
++			}
++
 +			if (!pte_young(pte)) {
  				r = 0;
  				w = 0;
@@ -2035,7 +2045,7 @@ index 1f175716b..e12f3ef02 100644
  	return ret;
  }
  
-@@ -98,15 +124,17 @@ static inline int update_pmd_range(pud_t *pud, unsigned long addr,
+@@ -98,15 +134,17 @@ static inline int update_pmd_range(pud_t *pud, unsigned long addr,
  
  	pmd = pmd_offset(pud, addr);
  	do {
@@ -2061,7 +2071,7 @@ index 1f175716b..e12f3ef02 100644
  	} while (pmd++, addr = next, ((addr < end) && !ret));
  	return ret;
  }
-@@ -121,15 +149,17 @@ static inline int update_pud_range(p4d_t *p4d, unsigned long addr,
+@@ -121,15 +159,17 @@ static inline int update_pud_range(p4d_t *p4d, unsigned long addr,
  
  	pud = pud_offset(p4d, addr);
  	do {
@@ -2087,7 +2097,7 @@ index 1f175716b..e12f3ef02 100644
  	} while (pud++, addr = next, ((addr < end) && !ret));
  	return ret;
  }
-@@ -144,33 +174,83 @@ static inline int update_p4d_range(pgd_t *pgd, unsigned long addr,
+@@ -144,33 +184,83 @@ static inline int update_p4d_range(pgd_t *pgd, unsigned long addr,
  
  	p4d = p4d_offset(pgd, addr);
  	do {
@@ -2121,7 +2131,7 @@ index 1f175716b..e12f3ef02 100644
 +
 +/* A page of vmalloc() that this process did not use yet (inplace=on). */
 +int visit_map_kernel(unsigned long addr)
- {
++{
 +	pte_t *ptep, pte;
 +	__u64 offset;
 +	int fd, err;
@@ -2146,7 +2156,7 @@ index 1f175716b..e12f3ef02 100644
 + * the spare one.
 + */
 +int um_tlb_sync_with(struct mm_struct *mm, struct mm_id *stub)
-+{
+ {
 +	struct mm_context *ctx = &mm->context;
 +	bool now = !stub;
  	pgd_t *pgd;
@@ -2165,8 +2175,7 @@ index 1f175716b..e12f3ef02 100644
 +			on_each_cpu(drop_kernel_maps, NULL, 1);
 +		return 0;
 +	}
- 
--	if (mm->context.sync_tlb_range_to == 0)
++
 +	guard(spinlock_irqsave)(&ctx->sync_tlb_lock);
 +
 +	if (mm != &init_mm) {
@@ -2174,7 +2183,8 @@ index 1f175716b..e12f3ef02 100644
 +			stub = spare_stub(ctx);
 +		drain_stubs(ctx, stub);
 +	}
-+
+ 
+-	if (mm->context.sync_tlb_range_to == 0)
 +	if (ctx->sync_tlb_range_to == 0)
  		return 0;
  
@@ -2183,7 +2193,7 @@ index 1f175716b..e12f3ef02 100644
  	if (mm == &init_mm) {
  		ops.mmap = kern_map;
  		ops.unmap = kern_unmap;
-@@ -179,26 +259,35 @@ int um_tlb_sync(struct mm_struct *mm)
+@@ -179,26 +269,35 @@ int um_tlb_sync(struct mm_struct *mm)
  		ops.unmap = unmap;
  	}
  
@@ -2231,7 +2241,7 @@ index 1f175716b..e12f3ef02 100644
  
  	return ret;
  }
-@@ -222,4 +311,5 @@ void flush_tlb_mm(struct mm_struct *mm)
+@@ -222,4 +321,5 @@ void flush_tlb_mm(struct mm_struct *mm)
  
  	for_each_vma(vmi, vma)
  		um_tlb_mark_sync(mm, vma->vm_start, vma->vm_end);
