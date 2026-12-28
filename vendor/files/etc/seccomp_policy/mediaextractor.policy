@@ -1,0 +1,6 @@
+# The kernel here has no ashmem, and Honor's and ASUS's own rules leave out what takes its place: without it, each short sound ends
+# the program that reads media files.
+memfd_create: 1
+fsetxattr: 1
+ftruncate: 1
+fcntl: 1
