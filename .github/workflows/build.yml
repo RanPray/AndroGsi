@@ -277,6 +277,7 @@ jobs:
           boot out; grep -q . stuck.txt && sleep 20; cat stuck.txt
           echo "====== the computer's kernel"; sudo dmesg | tail -n 25; free -m; df -h /dev/shm | tail -1
           grep -E '^(apk|picture|stuck|androgsi:|INFO speed)|androgsi: (stage|busy|compiled)|messages dropped|fresh code|code in pages|yuv: |Fatal signal' out/run.txt; ! grep -qE 'fresh code: FAILED|used before: FAILED|yuv: .*WRONG|virgl: cannot start|still holds the GPU' out/run.txt || BAD=1; echo ======
+          echo ====== in short; grep -aE '^(apk|picture|stuck|INFO the)|androgsi: (stage|watch|wait|busy|unlock)|Abort message' out/run.txt | cut -c1-240 | tail -n 500; echo ======
           head -c 900000 out/run.txt; echo; echo ======; tail -n 150 out/run.txt; cp data/*.log data/crashes.txt out/ || true; ls -la out/crashes.txt || true
           grep -aE -A40 '^"main" prio|^(Process|Subject): ' out/crashes.txt | head -n 400 || true
           echo; echo ====== system.log; tail -c 500000 out/system.log
