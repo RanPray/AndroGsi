@@ -43,6 +43,8 @@ pub fn answer() -> io::Result<TcpStream> {
         if r.read_line(&mut l).is_ok() && l.starts_with("ready") {
             HAP.store(l.trim() == "ready hap", std::sync::atomic::Ordering::Relaxed);
             log::info!("the system takes {}s now", kind());
+            // Android's helper comes with the home screen; that of HarmonyOS is there before.
+            if kind() == "APK" { crate::machine::home(); }
             let line = copy.try_clone().ok(); *HELPER.lock().unwrap() = Some((r, copy)); *LINE.lock().unwrap() = line; crate::wake(); }
     });
     Ok(near)

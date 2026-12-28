@@ -46,6 +46,8 @@ pub fn renderer() -> Option<String> {
     RENDERER.lock().unwrap().clone().or_else(|| androgpu::ACCELERATED.load(std::sync::atomic::Ordering::SeqCst).then(|| format!("virgl ({})", crate::virgl::NAME.lock().unwrap())))
 }
 
+/// The ROM shows its home screen, whoever says so.
+pub fn home() { look(MARKS[HOME as usize - 1]); }
 fn look(l: &str) {
     if let Some(i) = MARKS.iter().rposition(|m| l.contains(m)).filter(|i| *i as u8 >= stage()) {
         STAGE.store(i as u8 + 1, Relaxed);

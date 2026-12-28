@@ -550,6 +550,55 @@ index 4d7f96153..d14d8e369 100644
  				       VM_READ | VM_EXEC |
  				       VM_MAYREAD | VM_MAYWRITE | VM_MAYEXEC,
  				       &vdso_mapping);
+diff --git a/arch/um/drivers/chan_user.c b/arch/um/drivers/chan_user.c
+index 35f9beeb1..ffe668bce 100644
+--- a/arch/um/drivers/chan_user.c
++++ b/arch/um/drivers/chan_user.c
+@@ -6,6 +6,7 @@
+ #include <stdlib.h>
+ #include <unistd.h>
+ #include <errno.h>
++#include <poll.h>
+ #include <sched.h>
+ #include <signal.h>
+ #include <termios.h>
+@@ -83,6 +84,27 @@ void generic_free(void *data)
+ 	kfree(data);
+ }
+ 
++/*
++ * All of it: nobody comes back for what a full pipe did not take, and the
++ * kernel's messages would have holes without a word. A reader that takes
++ * nothing at all holds up each message for a second at most.
++ */
++static int console_write_all(int fd, const char *buf, int n)
++{
++	struct pollfd out = { .fd = fd, .events = POLLOUT };
++	int written = 0, waits = 0, err;
++
++	while (written < n) {
++		err = generic_write(fd, (const __u8 *)buf + written, n - written, NULL);
++		if (err < 0)
++			return err;
++		written += err;
++		if (written < n && poll(&out, 1, 10) <= 0 && ++waits == 100)
++			break;
++	}
++	return written;
++}
++
+ int generic_console_write(int fd, const char *buf, int n)
+ {
+ 	sigset_t old, no_sigio;
+@@ -109,7 +131,7 @@ int generic_console_write(int fd, const char *buf, int n)
+ 		if (err)
+ 			goto error;
+ 	}
+-	err = generic_write(fd, buf, n, NULL);
++	err = console_write_all(fd, buf, n);
+ 	/*
+ 	 * Restore raw mode, in any case; we *must* ignore any error apart
+ 	 * EINTR, except for debug.
 diff --git a/arch/um/drivers/stdio_console.c b/arch/um/drivers/stdio_console.c
 index 1c239737d..16f358916 100644
 --- a/arch/um/drivers/stdio_console.c
