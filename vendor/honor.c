@@ -3,14 +3,10 @@
 #include <android/binder_ibinder.h>
 #include <android/binder_parcel.h>
 #include <android/binder_status.h>
+#include <dlfcn.h>
 #include <stdio.h>
 #include <unistd.h>
 
-// libbinder_ndk has these for vendors, not for apps.
-void AIBinder_markVintfStability(AIBinder*);
-binder_exception_t AServiceManager_addService(AIBinder*, const char*);
-void ABinderProcess_startThreadPool(void);
-void ABinderProcess_joinThreadPool(void);
 
 #define NAME "vendor.honor.hardware.hwfactoryinterface.IHwFactoryInterface"
 
@@ -55,10 +51,16 @@ static binder_status_t answer(AIBinder* b, transaction_code_t c, const AParcel* 
 
 int main(void) {
     if (access("/system/framework/vendor.honor.hardware.hwfactoryinterface-V1-java.jar", F_OK)) return 0;
+    // libbinder_ndk has these for vendors, not for apps, and the NDK does not know them.
+    void (*stable)(AIBinder*) = (void (*)(AIBinder*))dlsym(RTLD_DEFAULT, "AIBinder_markVintfStability");
+    binder_exception_t (*add)(AIBinder*, const char*) = (binder_exception_t (*)(AIBinder*, const char*))dlsym(RTLD_DEFAULT, "AServiceManager_addService");
+    void (*start)(void) = (void (*)(void))dlsym(RTLD_DEFAULT, "ABinderProcess_startThreadPool");
+    void (*join)(void) = (void (*)(void))dlsym(RTLD_DEFAULT, "ABinderProcess_joinThreadPool");
+    if (!stable || !add || !start || !join) { fprintf(stderr, "honor: %s\n", dlerror()); return 1; }
     AIBinder* b = AIBinder_new(AIBinder_Class_define(NAME, made, gone, answer), NULL);
-    AIBinder_markVintfStability(b);
-    int e = AServiceManager_addService(b, NAME "/hwfactoryinterface_hal");
+    stable(b);
+    int e = add(b, NAME "/hwfactoryinterface_hal");
     if (e) { fprintf(stderr, "honor: %d\n", e); return 1; }
-    ABinderProcess_startThreadPool();
-    ABinderProcess_joinThreadPool();
+    start();
+    join();
 }
