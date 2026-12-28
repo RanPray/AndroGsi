@@ -97,7 +97,9 @@ fn package(category: &str) -> String {
     o.lines().last().and_then(|l| l.split_once('/')).map_or(String::new(), |l| l.0.trim().into())
 }
 fn setting(table: &str, name: &str) -> String { run("/system/bin/settings", &["get", table, name]) }
-fn in_setup() -> bool { setting("secure", "user_setup_complete") != "1" && prop("ro.setupwizard.mode") != "DISABLED" && !setup_app().is_empty() }
+/// Honor's own files set the first before AndroGsi can.
+fn without_setup() -> bool { [prop("ro.setupwizard.mode"), prop("ro.boot.androgsi.setup")].iter().any(|p| p == "DISABLED") }
+fn in_setup() -> bool { setting("secure", "user_setup_complete") != "1" && !without_setup() && !setup_app().is_empty() }
 fn skip_setup(why: &str) {
     let app = setup_app();
     say(&format!("setup: left out, {why}: {app}"));
@@ -111,7 +113,7 @@ fn setup() {
     let app = setup_app();
     say(&format!("setup: {app}, mode {}, done {}", prop("ro.setupwizard.mode"), setting("secure", "user_setup_complete")));
     // For the test; some makers' setups do not ask for the mode.
-    if prop("ro.setupwizard.mode") == "DISABLED" && setting("secure", "user_setup_complete") != "1" { return skip_setup("the start is without it"); }
+    if without_setup() && setting("secure", "user_setup_complete") != "1" { return skip_setup("the start is without it"); }
     while in_setup() {
         std::thread::sleep(Duration::from_secs(10));
         let log = Command::new("/system/bin/logcat").args(["-d", "-b", "crash"]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
@@ -378,12 +380,12 @@ fn main() {
         cmd(line);
     }
     // Honor's first-start pages open all the same when Google's are off.
-    if prop("ro.setupwizard.mode") == "DISABLED" && cmd("package disable-user --user 0 com.hihonor.hnstartupguide") {
+    if without_setup() && cmd("package disable-user --user 0 com.hihonor.hnstartupguide") {
         cmd("settings put secure user_setup_complete 1");
         cmd("settings put global device_provisioned 1");
     }
     // Samsung's first-start pages stop halfway, over a black home screen, when Google's are off: leave them out too.
-    if prop("ro.setupwizard.mode") == "DISABLED" && cmd("package disable-user --user 0 com.sec.android.app.SecSetupWizard") {
+    if without_setup() && cmd("package disable-user --user 0 com.sec.android.app.SecSetupWizard") {
         cmd("settings put secure user_setup_complete 1");
         cmd("settings put global device_provisioned 1");
     }
