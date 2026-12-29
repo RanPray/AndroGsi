@@ -56,6 +56,7 @@ P
 # RedMagic, nubia and ZTE have the switches of their own look on the vendor side; without them Android does not even start there.
 for f in multheme ui mipop respkg navi_noti doubleapp intellitext windowreply windowreply_abroad windowreply_multi windowreply_floating_icon smartslide super_longscreenshot call; do echo "ro.vendor.feature.mfv_feature_$f=true"; done >> $p
 echo ro.vendor.feature.zte_feature_mfv=true >> $p
+echo ro.vendor.feature.soc_vendor=qcom >> $p # for any other it starts a service that it does not have
 
 # Later programs in the place of the old, under the old names, which the policy knows, and with their own libraries.
 mkdir lib64/androgsi
