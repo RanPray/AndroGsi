@@ -97,6 +97,7 @@ fn package(category: &str) -> String {
     o.lines().last().and_then(|l| l.split_once('/')).map_or(String::new(), |l| l.0.trim().into())
 }
 fn setting(table: &str, name: &str) -> String { run("/system/bin/settings", &["get", table, name]) }
+fn redmagic() -> bool { std::path::Path::new("/system/framework/framework-zte-res.apk").exists() }
 /// Honor's own files set the first before AndroGsi can.
 fn without_setup() -> bool { [prop("ro.setupwizard.mode"), prop("ro.boot.androgsi.setup")].iter().any(|p| p == "DISABLED") }
 fn in_setup() -> bool { setting("secure", "user_setup_complete") != "1" && !without_setup() && !setup_app().is_empty() }
@@ -357,6 +358,8 @@ fn main() {
         if std::path::Path::new("/system/framework/vendor.honor.hardware.hwfactoryinterface-V1-java.jar").exists() {
             say(if cmd("package disable-user --user 0 com.android.phone") { "Honor's phone program is off" } else { "Honor's phone program stays on" });
         }
+        // RedMagic's end the same way, and Android starts the whole phone again for it, four times over.
+        if redmagic() { for app in ["com.android.phone", "com.qti.phone"] { cmd(&format!("package disable-user --user 0 {app}")); } }
         std::thread::sleep(Duration::from_secs(15));
         if prop("init.svc.bootanim") == "running" && prop("service.bootanim.exit") == "1" {
             say("the boot animation does not end by itself");
@@ -384,6 +387,8 @@ fn main() {
         cmd("settings put secure user_setup_complete 1");
         cmd("settings put global device_provisioned 1");
     }
+    // RedMagic's are followed by those of a shop for apps, with terms of its own to agree to.
+    if without_setup() && redmagic() { cmd("package disable-user --user 0 com.zoem.rt"); }
     // Samsung's first-start pages stop halfway, over a black home screen, when Google's are off: leave them out too.
     if without_setup() && cmd("package disable-user --user 0 com.sec.android.app.SecSetupWizard") {
         cmd("settings put secure user_setup_complete 1");
