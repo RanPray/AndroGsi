@@ -406,6 +406,8 @@ fn main() {
             if prop("ro.hardware.egl") == "mesa" { sh("timeout 90 /vendor/bin/androgsi-yuv 2>&1 || echo yuv: WRONG: ended with $?"); }
             std::thread::sleep(Duration::from_secs(170));
             sh("for g in background restricted system-background foreground top-app; do echo \"group $g: cpus $(cat /dev/cpuset/$g/cpus), $(wc -l < /dev/cpuset/$g/tasks) threads, cpuctl $(wc -l < /dev/cpuctl/$g/tasks)\"; done; screencap -p /data/local/tmp/s.png; ls -l /data/local/tmp/s.png; dumpsys SurfaceFlinger | grep -iE 'refresh-rate|vsyncPeriod|fps|GLES|display color|CLIENT|DEVICE|frontend|1088|720x|ExternalTexture|Permanently' | cut -c1-200 | head -30; wm size; wm density; settings get global disable_window_blurs; settings get global window_animation_scale");
+            // An APK that is still on its way in after so long: who holds it.
+            sh("ps -A -o PID,USER,ARGS | grep '[p]ackage install' && { dumpsys package installs | grep -vi history | head -40; dumpsys window | grep mCurrentFocus; logcat -d -b system,main,events | grep -iE 'install|verif' | grep -v installd: | tail -40; }");
             sh("logcat -d -b system,main | grep -iE ' (Build|vintf|VintfObject) *[:(]|consistent' | head -8; timeout 20 vintf 2>&1 | grep -iE 'compat|error|missing|not ' | head -12");
             sh("dumpsys battery | grep -E 'level|status|powered'; dumpsys activity activities | grep -E 'ResumedActivity|Hist  #'; dumpsys power | grep -E 'mWakefulness='; settings get secure user_setup_complete; pm list packages -d; getprop | grep -iE 'blur|computility|visual|glass|flutter|ro.miui'");
         });
