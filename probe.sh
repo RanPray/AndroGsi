@@ -57,6 +57,7 @@ for l in open(sys.argv[1],errors='replace'):
 P
 
 sed -i "s/if on: print/if on and '|' in l: print/" /tmp/q.py
-for d in fj/*.dex; do $T/dexdump -d $d 2>/dev/null > d.txt; echo "=== $d"; python3 -I /tmp/q.py d.txt "com.zte.feature.Feature."; done | head -300
-for p in m/vendor/build.prop m/odm/etc/build.prop $(sudo find m/vendor m/odm -name '*.prop' | grep -v "/build.prop"); do echo "-- $p"; sudo grep -v '^#' $p | grep -E "^(ro.vendor.(feature|mifavor|mfv|zte)|ro.build.MiF|persist.sys.*[Zz]te)" ; done
-sudo find m/vendor/overlay m/odm -name '*.apk' | head -40
+mkdir ss; for j in $(sudo find m/system/system/framework -name '*.jar') $(sudo find m/system/system/system_ext/framework m/system/system/product/framework -name '*.jar' 2>/dev/null); do sudo unzip -p $j '*.dex' 2>/dev/null | grep -c -a "server/am/PerfLogService" | sed "s|^|$j |"; done | grep -v " 0$"
+cat m/system/system/build.prop | grep -iE "type|zte|debug|tags" | head -20
+(cd ss; sudo unzip -q -o ../m/system/system/framework/services.jar '*.dex'); sudo chmod -R a+r ss
+for d in ss/*.dex; do $T/dexdump -d $d 2>/dev/null > d.txt; echo "=== $d"; grep -c "Class descriptor.*PerfLogService" d.txt; grep "Class descriptor.*server/.*[Vv]endor.*Factory\|Class descriptor.*PerfLog" d.txt; python3 -I /tmp/q.py d.txt "BaseSystemServiceFactory.makeVendorSystemServices"; done > ss.txt; wc ss.txt; head -700 ss.txt
