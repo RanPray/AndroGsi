@@ -7,8 +7,7 @@
 #include <android/hardware_buffer.h>
 #include <stdio.h>
 
-#define W 390 // no multiple of any alignment
-#define H 262
+static int W = 390, H = 262; // no multiple of any alignment
 
 #define say(...) (printf("yuv: " __VA_ARGS__), puts(""))
 
@@ -41,13 +40,15 @@ static void check(EGLDisplay d, int format, const char *name) {
                 ((unsigned char *)p.planes[i].data)[y * p.planes[i].rowStride + x * p.planes[i].pixelStride] = colours[((y >= h / 2) * 2 + (x >= w / 2) + turn) % 4][i];
         }
         AHardwareBuffer_unlock(b, NULL);
+        if (!turn) say("%s: strides %u %u %u, pixels %u %u %u, V %+d, U %+d", name, p.planes[0].rowStride, p.planes[1].rowStride, p.planes[2].rowStride, p.planes[0].pixelStride, p.planes[1].pixelStride, p.planes[2].pixelStride,
+            (int)((char *)p.planes[2].data - (char *)p.planes[0].data), (int)((char *)p.planes[1].data - (char *)p.planes[0].data));
         if (!image) image = create(d, EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID, client(b), NULL);
         if (!image) { say("%s: WRONG: no picture, 0x%x", name, eglGetError()); return; }
         target(GL_TEXTURE_EXTERNAL_OES, image);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
         for (int q = 0; q < 4; q++) {
             unsigned char got[4];
-            glReadPixels(W / 4 + (q % 2) * W / 2, H / 4 + (q / 2) * H / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, got);
+            glReadPixels(97 + (q % 2) * 195, 65 + (q / 2) * 131, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, got);
             // Which of the four came out: as BT.601 has it, and any other kind of YUV is nearer to that than to the next colour.
             int best = 0, least = 1 << 30;
             for (int c = 0; c < 4; c++) {
@@ -70,7 +71,7 @@ int main() {
     EGLint n = 0;
     eglInitialize(d, NULL, NULL);
     eglChooseConfig(d, (EGLint[]){EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT, EGL_RED_SIZE, 8, EGL_NONE}, &config, 1, &n);
-    EGLSurface s = eglCreatePbufferSurface(d, config, (EGLint[]){EGL_WIDTH, W, EGL_HEIGHT, H, EGL_NONE});
+    EGLSurface s = eglCreatePbufferSurface(d, config, (EGLint[]){EGL_WIDTH, 390, EGL_HEIGHT, 262, EGL_NONE});
     EGLContext c = eglCreateContext(d, config, EGL_NO_CONTEXT, (EGLint[]){EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE});
     if (n != 1 || !eglMakeCurrent(d, s, s, c)) { say("no OpenGL: 0x%x", eglGetError()); return 1; }
     GLuint p = glCreateProgram();
@@ -82,12 +83,16 @@ int main() {
     static const float corners[] = {0, 0, 1, 0, 0, 1, 1, 1};
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, corners);
     glEnableVertexAttribArray(0);
-    glViewport(0, 0, W, H);
+    glViewport(0, 0, 390, 262);
     GLuint t;
     glGenTextures(1, &t);
     glBindTexture(GL_TEXTURE_EXTERNAL_OES, t);
     glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     check(d, AHARDWAREBUFFER_FORMAT_Y8Cb8Cr8_420, "420_888");
     check(d, 0x32315659, "YV12");
+    // As large as a phone's wallpaper.
+    W = 1080, H = 2400;
+    check(d, AHARDWAREBUFFER_FORMAT_Y8Cb8Cr8_420, "420_888, large");
+    check(d, 0x32315659, "YV12, large");
     say("drawn by %s", (const char *)glGetString(GL_RENDERER));
 }

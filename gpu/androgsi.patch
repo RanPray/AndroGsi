@@ -150,3 +150,14 @@
  
     grctx->shader_cfg.glsl_version = vrender_get_glsl_version();
  
+--- b/src/vrend_renderer.c	2026-12-28 23:46:04.584690370 +0000
++++ c/src/vrend_renderer.c	2026-12-29 00:09:57.956667085 +0000
+@@ -9620,6 +9620,8 @@
+       glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    glBindTexture(GL_TEXTURE_2D, before);
++   { static int said; if (said++ < 60) virgl_error("planes of %u in %d: %ux%u, %u planes, strides %u %u %u, offsets %u %u %u, memory %zu, picture %ux%u format %u\n", res->id, ctx->ctx_id, args->width, args->height, args->plane_count,
++      args->plane_strides[0], args->plane_strides[1], args->plane_strides[2], args->plane_offsets[0], args->plane_offsets[1], args->plane_offsets[2], vrend_get_iovec_size(res->iov, res->num_iovs), res->base.width0, res->base.height0, res->base.format); } /* TEMPORARY */
+    res->plane_count = args->plane_count;
+    vrend_resource_upload_planes(res);
+    return 0;
