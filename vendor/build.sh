@@ -83,6 +83,10 @@ cp bin/hw/androgsi-honor "$(echo bin/hw/*lights*)"
 "$CXX" -O2 -static-libstdc++ -o bin/hw/android.hardware.audio.service "$HERE/audio.cpp"
 setfattr -h -n security.selinux -v u:object_r:hal_audio_default_exec:s0 bin/hw/android.hardware.audio.service
 
+"${CXX%++}" -O2 -Wall -shared -Wl,-z,undefs -o lib64/androgsi/libyv12.so "$HERE/yv12.c"
+sed -i '/^service /a\    setenv LD_PRELOAD /vendor/lib64/androgsi/libyv12.so' etc/init/allocator.rc; cat etc/init/allocator.rc
+readelf --dyn-syms -W bin/hw/*allocator* | grep 'UND AParcel_writeInt32Array' # what it changes on the way
+
 # For the test alone: videos on the graphics card (yuv.c).
 "${CXX%++}" -O2 -Wall -o bin/androgsi-yuv "$HERE/yuv.c" -lEGL -lGLESv2 -lnativewindow
 cp -r "$HERE"/files/. .

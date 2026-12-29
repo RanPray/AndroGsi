@@ -34,6 +34,8 @@ static void check(EGLDisplay d, int format, const char *name) {
     for (int turn = 0; turn < 2; turn++) {
         AHardwareBuffer_Planes p;
         if (AHardwareBuffer_lockPlanes(b, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1, NULL, &p) || p.planeCount != 3) { say("%s: WRONG: cannot be written", name); return; }
+        // The decoders take this for granted (system/graphics.h).
+        if (format == 0x32315659 && p.planes[1].rowStride != (p.planes[0].rowStride / 2 + 15) / 16 * 16) say("%s: WRONG: rows of colour of %u", name, p.planes[1].rowStride);
         for (int i = 0; i < 3; i++) {
             int w = i ? W / 2 : W, h = i ? H / 2 : H;
             for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
