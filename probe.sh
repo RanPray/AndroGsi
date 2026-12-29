@@ -42,9 +42,9 @@ if __name__=='__main__':
 P
 sudo apt-get install -y -q aria2 erofs-utils > /dev/null 2>&1
 aria2c -q -x8 -s8 -k1M -o rom.zip "https://rom.download.nubia.com/Europe%26Asia/NX809J/REDMAGICOS11.0.19MR2/update.zip"
-mkdir m; time python3 /tmp/x.py rom.zip vendor odm system
+mkdir m; time python3 /tmp/x.py rom.zip vendor odm system system_ext product
 T=$(ls -d $ANDROID_HOME/build-tools/* | tail -1)
-for i in vendor odm system; do mkdir m/$i; file -s $i.img | cut -c1-80; sudo mount -o ro,loop $i.img m/$i; done
+for i in vendor odm system system_ext product; do mkdir m/$i; file -s $i.img | cut -c1-80; sudo mount -o ro,loop $i.img m/$i; done
 for d in m/*; do echo "$d: $(sudo ls $d | tr '\n' ' ' | cut -c1-200)"; done
 S=m/system/system/framework/framework.jar; mkdir fj; (cd fj; sudo unzip -q -o ../$S '*.dex'); sudo chmod -R a+r fj
 cat > /tmp/q.py <<'P'
@@ -57,7 +57,9 @@ for l in open(sys.argv[1],errors='replace'):
 P
 
 sed -i "s/if on: print/if on and '|' in l: print/" /tmp/q.py
-mkdir ss; for j in $(sudo find m/system/system/framework -name '*.jar') $(sudo find m/system/system/system_ext/framework m/system/system/product/framework -name '*.jar' 2>/dev/null); do sudo unzip -p $j '*.dex' 2>/dev/null | grep -c -a "server/am/PerfLogService" | sed "s|^|$j |"; done | grep -v " 0$"
-cat m/system/system/build.prop | grep -iE "type|zte|debug|tags" | head -20
-(cd ss; sudo unzip -q -o ../m/system/system/framework/services.jar '*.dex'); sudo chmod -R a+r ss
-for d in ss/*.dex; do $T/dexdump -d $d 2>/dev/null > d.txt; echo "=== $d"; grep -c "Class descriptor.*PerfLogService" d.txt; grep "Class descriptor.*server/.*[Vv]endor.*Factory\|Class descriptor.*PerfLog" d.txt; python3 -I /tmp/q.py d.txt "BaseSystemServiceFactory.makeVendorSystemServices"; done > ss.txt; wc ss.txt; head -700 ss.txt
+mkdir ss
+for j in $(sudo find m -name '*.jar' -o -name '*.apk'); do sudo unzip -p $j '*.dex' 2>/dev/null | grep -c -a "server/am/PerfLogService" | sed "s|^|$j |"; done | grep -v " 0$" || true
+sudo cat m/system/system/build.prop | grep -iE "type|zte|debug|tags" | head -20 || true
+sudo cat m/system/system/etc/classpaths/systemserverclasspath.pb | strings
+(cd ss; sudo unzip -q -o ../m/system/system/framework/system-services.jar '*.dex'); sudo chmod -R a+r ss
+for d in ss/*.dex; do $T/dexdump -d $d 2>/dev/null > d.txt; echo "=== $d"; grep "Class descriptor.*PerfLog" d.txt || true; python3 -I /tmp/q.py d.txt "BaseSystemServiceFactory.makeVendorSystemServices" | grep -vE "nop|move-|return-void"; done > ss.txt; wc ss.txt; head -500 ss.txt
